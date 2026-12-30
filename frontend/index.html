@@ -39,7 +39,23 @@
 
       <section id="roomView" class="room-view hidden">
         <div class="room-heading"><div><div class="eyebrow">YOUR PRIVATE TABLE</div><h2>Game room</h2></div><button id="leaveRoom" class="ghost-btn">← Leave room</button></div>
-        <div class="room-code-panel"><div><span class="muted-label">SHARE THIS ROOM CODE</span><strong id="roomCodeDisplay">------</strong></div><button id="copyCode" class="copy-btn">Copy code</button></div>
+        #<div class="room-code-panel"><div><span class="muted-label">SHARE THIS ROOM CODE</span><strong id="roomCodeDisplay">------</strong></div><button id="copyCode" class="copy-btn">Copy code</button></div>
+        <div class="room-code-panel">
+            <div>
+              <span class="muted-label">SHARE THIS ROOM CODE</span>
+              <strong id="roomCodeDisplay">------</strong>
+            </div>
+
+            <div class="share-actions">
+              <button id="copyCode" class="copy-btn" type="button">
+                Copy code
+              </button>
+
+              <button id="shareWhatsApp" class="copy-btn" type="button">
+                Share on WhatsApp
+              </button>
+            </div>
+          </div>
         <div class="players-panel"><div class="panel-heading"><h3>Players <span id="playerCount">1/6</span></h3><span class="waiting-label" id="roomStatusLabel">WAITING FOR PLAYERS</span></div><div id="playerSlots" class="player-slots"></div></div>
         <div class="room-actions"><p id="roomHint">Share the code with your friends. The host can start when everyone is ready.</p><button id="startGame" class="primary-btn" disabled>Start game <span>↗</span></button></div>
       </section>
