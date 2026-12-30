@@ -22,6 +22,7 @@
   let localStream = null;
   let voiceWanted = false;
   const voicePeers = new Map();
+  let voiceAudioUnlocked = false;
 
   try {
     session = JSON.parse(localStorage.getItem("unoSession") || "null");
@@ -922,7 +923,7 @@
     socket.emit("game:keep");
   });
 
-  // PLAY DRAWN CARD: SELECT IT, THEN PRESS DISCARD
+  // PLAY DRAWN CARD
   $("playDrawnCard").addEventListener("click", () => {
     if (!isMyTurn() || hasPendingPenalty()) return;
 
@@ -1069,6 +1070,7 @@
   });
 
   // WEBRTC VOICE CHAT
+
   function updateVoiceUI() {
     const micEnabled = Boolean(
       localStream &&
@@ -1095,13 +1097,23 @@
 
   function closeVoicePeers() {
     for (const [playerId, peer] of voicePeers.entries()) {
-      peer.pc.close();
+      try {
+        peer.pc.ontrack = null;
+        peer.pc.onicecandidate = null;
+        peer.pc.close();
+      } catch (error) {
+        console.warn("Error closing voice peer:", error);
+      }
 
       const audio = document.getElementById(
         `voice-audio-${playerId}`
       );
 
-      if (audio) audio.remove();
+      if (audio) {
+        audio.pause();
+        audio.srcObject = null;
+        audio.remove();
+      }
     }
 
     voicePeers.clear();
@@ -1112,7 +1124,12 @@
     const peer = voicePeers.get(playerId);
 
     if (peer) {
-      peer.pc.close();
+      try {
+        peer.pc.close();
+      } catch (error) {
+        console.warn(error);
+      }
+
       voicePeers.delete(playerId);
     }
 
@@ -1120,20 +1137,79 @@
       `voice-audio-${playerId}`
     );
 
-    if (audio) audio.remove();
+    if (audio) {
+      audio.pause();
+      audio.srcObject = null;
+      audio.remove();
+    }
 
     updateVoiceUI();
   }
 
   function sendVoiceSignal(targetPlayerId, signal) {
+    if (!socket.connected) return;
+
     socket.emit("voice:signal", {
       targetPlayerId,
       signal
     });
   }
 
+  function createRemoteAudio(remotePlayerId, stream) {
+    let audio = document.getElementById(
+      `voice-audio-${remotePlayerId}`
+    );
+
+    if (!audio) {
+      audio = document.createElement("audio");
+
+      audio.id = `voice-audio-${remotePlayerId}`;
+      audio.autoplay = true;
+      audio.playsInline = true;
+      audio.controls = false;
+      audio.volume = 1;
+      audio.muted = false;
+
+      audio.setAttribute("playsinline", "");
+      audio.setAttribute("autoplay", "");
+
+      document.body.appendChild(audio);
+    }
+
+    audio.srcObject = stream;
+
+    if (voiceAudioUnlocked) {
+      audio.play().catch(error => {
+        console.warn("Audio playback error:", error);
+      });
+    }
+
+    return audio;
+  }
+
+  async function unlockVoiceAudio() {
+    voiceAudioUnlocked = true;
+
+    const audios = document.querySelectorAll(
+      'audio[id^="voice-audio-"]'
+    );
+
+    for (const audio of audios) {
+      try {
+        await audio.play();
+      } catch (error) {
+        console.warn("Could not start remote audio:", error);
+      }
+    }
+  }
+
   async function createVoicePeer(remotePlayerId, initiator) {
     if (!localStream || voicePeers.has(remotePlayerId)) return;
+
+    console.log("Creating voice peer:", {
+      remotePlayerId,
+      initiator
+    });
 
     const pc = new RTCPeerConnection({
       iceServers: [
@@ -1148,7 +1224,8 @@
 
     const peer = {
       pc,
-      pendingCandidates: []
+      pendingCandidates: [],
+      makingOffer: false
     };
 
     voicePeers.set(remotePlayerId, peer);
@@ -1167,28 +1244,17 @@
     };
 
     pc.ontrack = event => {
-      let audio = document.getElementById(
-        `voice-audio-${remotePlayerId}`
+      console.log(
+        "Remote audio track received:",
+        remotePlayerId,
+        event.track
       );
 
-      if (!audio) {
-        audio = document.createElement("audio");
-        audio.id = `voice-audio-${remotePlayerId}`;
-        audio.autoplay = true;
-        audio.playsInline = true;
-        audio.volume = 1;
-        audio.muted = false;
-        audio.setAttribute("playsinline", "");
-        document.body.appendChild(audio);
-      }
+      const remoteStream =
+        event.streams?.[0] ||
+        new MediaStream([event.track]);
 
-      audio.srcObject =
-        event.streams?.[0] || new MediaStream([event.track]);
-
-      audio.play().catch(error => {
-        console.warn("Incoming audio playback was blocked:", error);
-        toast("Tap the game page once to enable incoming voice audio.");
-      });
+      createRemoteAudio(remotePlayerId, remoteStream);
     };
 
     pc.onconnectionstatechange = () => {
@@ -1197,10 +1263,19 @@
         pc.connectionState
       );
 
-      if (
-        pc.connectionState === "failed" ||
-        pc.connectionState === "closed"
-      ) {
+      if (pc.connectionState === "connected") {
+        updateVoiceUI();
+      }
+
+      if (pc.connectionState === "failed") {
+        console.error(
+          "Voice connection failed. Check ICE connectivity and TURN configuration."
+        );
+
+        removeVoicePeer(remotePlayerId);
+      }
+
+      if (pc.connectionState === "closed") {
         removeVoicePeer(remotePlayerId);
       }
     };
@@ -1214,6 +1289,8 @@
 
     if (initiator) {
       try {
+        peer.makingOffer = true;
+
         const offer = await pc.createOffer();
 
         await pc.setLocalDescription(offer);
@@ -1224,6 +1301,8 @@
       } catch (error) {
         console.error("Could not create voice offer:", error);
         removeVoicePeer(remotePlayerId);
+      } finally {
+        peer.makingOffer = false;
       }
     }
 
@@ -1234,6 +1313,11 @@
     if (!localStream || !data?.fromPlayerId || !data.signal) return;
 
     const remotePlayerId = data.fromPlayerId;
+
+    console.log("Received voice signal:", {
+      from: remotePlayerId,
+      type: data.signal.description?.type || "ICE candidate"
+    });
 
     if (!voicePeers.has(remotePlayerId)) {
       await createVoicePeer(remotePlayerId, false);
@@ -1281,7 +1365,10 @@
         }
       }
     } catch (error) {
-      console.error("Voice connection error:", error);
+      console.error(
+        `Voice signaling error with ${remotePlayerId}:`,
+        error
+      );
     }
   }
 
@@ -1295,6 +1382,8 @@
     if (!state || !socket.connected) {
       return toast("Connect to your game room first.");
     }
+
+    if (localStream) return;
 
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
@@ -1310,7 +1399,20 @@
         track.enabled = true;
       });
 
+      console.log("Microphone permission granted.");
+
+      console.log(
+        "Audio tracks:",
+        localStream.getAudioTracks().map(track => ({
+          enabled: track.enabled,
+          muted: track.muted,
+          readyState: track.readyState
+        }))
+      );
+
       voiceWanted = true;
+
+      await unlockVoiceAudio();
 
       socket.emit("voice:join");
 
@@ -1319,6 +1421,9 @@
       toast("Voice chat enabled.");
     } catch (error) {
       console.error("Microphone access error:", error);
+
+      localStream = null;
+      voiceWanted = false;
 
       toast(
         error.name === "NotAllowedError"
@@ -1333,6 +1438,8 @@
       startVoiceChat();
       return;
     }
+
+    unlockVoiceAudio();
 
     const tracks = localStream.getAudioTracks();
 
@@ -1379,22 +1486,30 @@
     leaveVoiceChat
   );
 
-  // Existing participants initiate connections to peers already in voice chat.
+  // VOICE SOCKET EVENTS
+
   socket.on("voice:peers", async peers => {
+    console.log("Existing voice peers:", peers);
+
     for (const peer of peers || []) {
-      await createVoicePeer(peer.playerId, true);
+      if (peer.playerId) {
+        await createVoicePeer(peer.playerId, true);
+      }
     }
   });
 
-  // A newly joined participant initiates the offer.
-  // Existing participants wait for that offer.
   socket.on("voice:peer-joined", async data => {
+    console.log("Voice peer joined:", data);
+
+    // Existing participants wait for the new participant's offer.
     if (localStream && data?.playerId) {
       await createVoicePeer(data.playerId, false);
     }
   });
 
   socket.on("voice:peer-left", data => {
+    console.log("Voice peer left:", data);
+
     if (data?.playerId) {
       removeVoicePeer(data.playerId);
     }

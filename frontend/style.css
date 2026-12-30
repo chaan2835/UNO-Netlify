@@ -695,19 +695,26 @@ input::placeholder {
 
 /* PLAYER HAND */
 
+/* PLAYER HAND */
+
 .hand-area {
   margin-top: 20px;
 }
 
 .hand {
   display: flex;
-  gap: 9px;
-  overflow-x: auto;
-  padding: 10px 3px 17px;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 10px;
+  overflow: visible;
+  padding: 12px 3px 18px;
   min-height: 112px;
+  width: 100%;
 }
 
 .hand .uno-card {
+  flex: 0 0 auto;
   transition: transform .15s, box-shadow .15s, opacity .15s;
 }
 
@@ -721,11 +728,12 @@ input::placeholder {
 }
 
 .hand .uno-card.selected {
-  transform: translateY(-13px);
+  transform: translateY(-8px);
   outline: 3px solid #f4c24f;
-  outline-offset: 3px;
+  outline-offset: 2px;
   box-shadow: 0 12px 25px #0008;
   opacity: 1;
+  z-index: 2;
 }
 
 .hand .uno-card.selected:disabled {
@@ -1051,6 +1059,25 @@ input::placeholder {
     font-size: 11px;
     padding: 8px 12px;
   }
+  .hand {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    justify-items: center;
+    align-items: start;
+    gap: 12px 6px;
+    overflow: visible;
+    padding: 12px 0 18px;
+    }
+  .hand .uno-card {
+    width: 100%;
+    max-width: 58px;
+    height: 84px;
+    font-size: 20px;
+    }
+
+    .hand .uno-card.selected {
+        transform: translateY(-5px);
+    }
 }
 
 /* YOUR TURN - GOLD GLOW AND GLITTER EFFECT */
