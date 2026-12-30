@@ -1052,3 +1052,83 @@ input::placeholder {
     padding: 8px 12px;
   }
 }
+
+/* YOUR TURN - GOLD GLOW AND GLITTER EFFECT */
+
+.game-top.my-turn {
+  position: relative;
+  border: 2px solid #ffd700 !important;
+  border-radius: 14px;
+  background: linear-gradient(
+    120deg,
+    rgba(255, 215, 0, 0.16),
+    rgba(255, 255, 255, 0.08),
+    rgba(255, 215, 0, 0.16)
+  );
+
+  box-shadow:
+    0 0 8px rgba(255, 215, 0, 0.8),
+    0 0 20px rgba(255, 215, 0, 0.55),
+    inset 0 0 12px rgba(255, 215, 0, 0.15);
+
+  animation: yourTurnGlow 1.5s ease-in-out infinite alternate;
+}
+
+#myTurnBadge:not(.hidden) {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #ffe680;
+
+  box-shadow:
+    0 0 10px rgba(255, 215, 0, 0.9),
+    0 0 22px rgba(255, 215, 0, 0.55);
+
+  animation: yourTurnPulse 1.2s ease-in-out infinite alternate;
+}
+
+#myTurnBadge:not(.hidden)::after {
+  content: "";
+  position: absolute;
+  top: -100%;
+  left: -50%;
+  width: 35%;
+  height: 300%;
+
+  background: rgba(255, 255, 255, 0.65);
+  transform: rotate(25deg);
+
+  animation: yourTurnShine 2s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes yourTurnGlow {
+  from {
+    box-shadow: 0 0 6px rgba(255, 215, 0, 0.5);
+  }
+
+  to {
+    box-shadow:
+      0 0 16px rgba(255, 215, 0, 1),
+      0 0 30px rgba(255, 215, 0, 0.7);
+  }
+}
+
+@keyframes yourTurnPulse {
+  from {
+    transform: scale(1);
+  }
+
+  to {
+    transform: scale(1.04);
+  }
+}
+
+@keyframes yourTurnShine {
+  from {
+    left: -50%;
+  }
+
+  to {
+    left: 150%;
+  }
+}

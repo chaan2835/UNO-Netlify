@@ -118,11 +118,39 @@ function topCard(room) {
 function canPlay(card, room) {
   const top = topCard(room);
 
-  return card.color === "wild" ||
-    card.color === room.currentColor ||
-    card.value === top.value;
+  return Boolean(
+    top &&
+    (
+      card.color === "wild" ||
+      card.color === room.currentColor ||
+      card.value === top.value
+    )
+  );
 }
 
+// Clear the current UNO call window.
+function clearUnoWindow(room) {
+  room.unoPendingPlayerId = null;
+}
+
+// The next player's valid action closes the previous player's UNO window.
+// If the previous player did not call UNO, mark them for one card on
+// their next turn.
+function expireUnoWindow(room) {
+  const offender = room.players.find(
+    player => player.id === room.unoPendingPlayerId
+  );
+
+  if (offender && offender.hand.length === 1) {
+    offender.missedUnoPenalty = true;
+  }
+
+  clearUnoWindow(room);
+}
+
+// Move to the next player and apply any outstanding missed-UNO penalty.
+// If the automatically drawn card is playable, that player keeps the turn.
+// If it is not playable, their turn is skipped automatically.
 function advanceTurn(room, steps = 1) {
   const count = room.players.length;
 
@@ -134,6 +162,66 @@ function advanceTurn(room, steps = 1) {
   room.hasDrawn = false;
   room.drawnCardId = null;
   room.drawnCardPlayable = false;
+
+  let checked = 0;
+
+  while (checked < count) {
+    const player = room.players[room.turn];
+
+    if (!player || !player.missedUnoPenalty) {
+      break;
+    }
+
+    player.missedUnoPenalty = false;
+
+    drawCards(room, player, 1);
+
+    const drawn = player.hand[player.hand.length - 1];
+
+    io.to(room.id).emit(
+      "game:notice",
+      `${player.name} missed UNO and automatically drew 1 card.`
+    );
+
+    io.to(room.id).emit("game:sound", {
+      type: "draw"
+    });
+
+    if (!drawn) {
+      // No card was available. Continue to the next player.
+      room.turn =
+        (room.turn + room.direction + count) % count;
+
+      checked++;
+      continue;
+    }
+
+    // If a +2 or +4 penalty is already active, the player still
+    // has to resolve that penalty using the normal stacking rules.
+    if (room.pendingDrawCount > 0) {
+      break;
+    }
+
+    room.hasDrawn = true;
+    room.drawnCardId = drawn.id;
+    room.drawnCardPlayable = canPlay(drawn, room);
+
+    if (room.drawnCardPlayable) {
+      // The player can choose to play the automatically drawn card
+      // or keep it, using the normal draw-card modal.
+      break;
+    }
+
+    // The card is not playable. The player loses this turn.
+    room.hasDrawn = false;
+    room.drawnCardId = null;
+    room.drawnCardPlayable = false;
+
+    room.turn =
+      (room.turn + room.direction + count) % count;
+
+    checked++;
+  }
 }
 
 function scoreCard(card) {
@@ -165,10 +253,6 @@ function clearPendingPenalty(room) {
   room.pendingDrawType = null;
   room.pendingDrawCount = 0;
   room.pendingWinnerId = null;
-}
-
-function clearUnoWindow(room) {
-  room.unoPendingPlayerId = null;
 }
 
 function finishRound(room, winner) {
@@ -364,6 +448,7 @@ function startRound(room) {
 
   room.players.forEach(player => {
     player.hand = [];
+    player.missedUnoPenalty = false;
     drawCards(room, player, room.startingCards);
   });
 
@@ -473,8 +558,8 @@ function playCard(room, player, cardId, chosenColor) {
     throw new Error("Choose a valid color.");
   }
 
-  // The next player starting an action closes the previous UNO catch window.
-  clearUnoWindow(room);
+  // A valid action by the next player closes the previous UNO window.
+  expireUnoWindow(room);
 
   player.hand.splice(index, 1);
   room.discard.push(card);
@@ -486,7 +571,7 @@ function playCard(room, player, cardId, chosenColor) {
   room.drawnCardId = null;
   room.drawnCardPlayable = false;
 
-  // A player who has one card must call UNO before the next player acts.
+  // A player with one card must call UNO before the next player acts.
   if (player.hand.length === 1) {
     room.unoPendingPlayerId = player.id;
   }
@@ -533,6 +618,8 @@ function playCard(room, player, cardId, chosenColor) {
 }
 
 function removePlayer(room, player) {
+  if (!player) return;
+
   const oldIndex = room.players.indexOf(player);
 
   if (player.voiceEnabled) {
@@ -600,7 +687,8 @@ io.on("connection", socket => {
       score: 0,
       roundsWon: 0,
       isHost: true,
-      voiceEnabled: false
+      voiceEnabled: false,
+      missedUnoPenalty: false
     };
 
     const room = {
@@ -682,7 +770,8 @@ io.on("connection", socket => {
       score: 0,
       roundsWon: 0,
       isHost: false,
-      voiceEnabled: false
+      voiceEnabled: false,
+      missedUnoPenalty: false
     };
 
     room.players.push(player);
@@ -802,6 +891,7 @@ io.on("connection", socket => {
       room.players.forEach(player => {
         player.score = 0;
         player.roundsWon = 0;
+        player.missedUnoPenalty = false;
       });
 
       beginRoundWithShuffle(room);
@@ -838,10 +928,10 @@ io.on("connection", socket => {
       return sendError(socket, "It is not your turn.");
     }
 
-    // The next player's action closes the previous UNO catch window.
-    clearUnoWindow(room);
-
     if (room.pendingDrawCount > 0) {
+      // This is a valid action, so close the previous UNO window.
+      expireUnoWindow(room);
+
       const penalty = room.pendingDrawCount;
       const penaltyType = room.pendingDrawType;
       const winnerId = room.pendingWinnerId;
@@ -854,7 +944,8 @@ io.on("connection", socket => {
       room.drawnCardId = null;
       room.drawnCardPlayable = false;
 
-      io.to(room.id).emit("game:notice",
+      io.to(room.id).emit(
+        "game:notice",
         `${player.name} drew ${penalty} cards for the +${penaltyType === "draw2" ? 2 : 4} penalty and lost their turn.`
       );
 
@@ -878,6 +969,9 @@ io.on("connection", socket => {
     if (room.hasDrawn) {
       return sendError(socket, "You have already drawn a card this turn.");
     }
+
+    // This is a valid normal draw. Close the previous UNO window.
+    expireUnoWindow(room);
 
     drawCards(room, player, 1);
 
@@ -922,7 +1016,7 @@ io.on("connection", socket => {
       return sendError(socket, "Draw a card before keeping it.");
     }
 
-    clearUnoWindow(room);
+    expireUnoWindow(room);
     advanceTurn(room);
     emitRoom(room);
   });
@@ -954,6 +1048,7 @@ io.on("connection", socket => {
   });
 
   // CATCH A PLAYER WHO FORGOT UNO
+  // The player is marked for one automatic card on their next turn.
   socket.on("game:catch-uno", () => {
     const room = findRoomForSocket(socket);
 
@@ -979,16 +1074,13 @@ io.on("connection", socket => {
       return sendError(socket, "You cannot catch yourself.");
     }
 
-    // Official-style UNO catch penalty.
-    drawCards(room, offender, 2);
+    offender.missedUnoPenalty = true;
     clearUnoWindow(room);
 
     io.to(room.id).emit(
       "game:notice",
-      `${catcher.name} caught ${offender.name} forgetting UNO! ${offender.name} draws 2 cards.`
+      `${catcher.name} caught ${offender.name} forgetting UNO! ${offender.name} will automatically draw 1 card on their next turn.`
     );
-
-    io.to(room.id).emit("game:sound", { type: "draw" });
 
     emitRoom(room);
   });

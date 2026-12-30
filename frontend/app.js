@@ -433,7 +433,7 @@
 
     if (showCatch) {
       $("catchUno").textContent =
-        `Catch ${state.unoPendingPlayerName || "UNO"} (+2)`;
+        `Catch ${state.unoPendingPlayerName || "UNO"} (+1 next turn)`;
     }
   }
 
@@ -1139,6 +1139,9 @@
       iceServers: [
         {
           urls: "stun:stun.l.google.com:19302"
+        },
+        {
+          urls: "stun:stun1.l.google.com:19302"
         }
       ]
     });
@@ -1150,7 +1153,8 @@
 
     voicePeers.set(remotePlayerId, peer);
 
-    localStream.getTracks().forEach(track => {
+    localStream.getAudioTracks().forEach(track => {
+      track.enabled = true;
       pc.addTrack(track, localStream);
     });
 
@@ -1172,23 +1176,40 @@
         audio.id = `voice-audio-${remotePlayerId}`;
         audio.autoplay = true;
         audio.playsInline = true;
+        audio.volume = 1;
+        audio.muted = false;
+        audio.setAttribute("playsinline", "");
         document.body.appendChild(audio);
       }
 
-      audio.srcObject = event.streams[0];
+      audio.srcObject =
+        event.streams?.[0] || new MediaStream([event.track]);
 
-      audio.play().catch(() => {
-        toast("Tap the page once to enable incoming voice audio.");
+      audio.play().catch(error => {
+        console.warn("Incoming audio playback was blocked:", error);
+        toast("Tap the game page once to enable incoming voice audio.");
       });
     };
 
     pc.onconnectionstatechange = () => {
+      console.log(
+        `Voice connection with ${remotePlayerId}:`,
+        pc.connectionState
+      );
+
       if (
         pc.connectionState === "failed" ||
         pc.connectionState === "closed"
       ) {
         removeVoicePeer(remotePlayerId);
       }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      console.log(
+        `Voice ICE connection with ${remotePlayerId}:`,
+        pc.iceConnectionState
+      );
     };
 
     if (initiator) {
@@ -1202,6 +1223,7 @@
         });
       } catch (error) {
         console.error("Could not create voice offer:", error);
+        removeVoicePeer(remotePlayerId);
       }
     }
 
@@ -1284,6 +1306,10 @@
         video: false
       });
 
+      localStream.getAudioTracks().forEach(track => {
+        track.enabled = true;
+      });
+
       voiceWanted = true;
 
       socket.emit("voice:join");
@@ -1353,15 +1379,18 @@
     leaveVoiceChat
   );
 
+  // Existing participants initiate connections to peers already in voice chat.
   socket.on("voice:peers", async peers => {
     for (const peer of peers || []) {
       await createVoicePeer(peer.playerId, true);
     }
   });
 
+  // A newly joined participant initiates the offer.
+  // Existing participants wait for that offer.
   socket.on("voice:peer-joined", async data => {
     if (localStream && data?.playerId) {
-      await createVoicePeer(data.playerId, true);
+      await createVoicePeer(data.playerId, false);
     }
   });
 
