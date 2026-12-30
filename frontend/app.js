@@ -13,17 +13,22 @@
   let activeTab = "create";
   let state = null;
   let session = null;
+  let selectedCardId = null;
   let pendingCardId = null;
   let toastTimer = null;
+  let shuffleTimer = null;
 
-  // RESTORE SAVED SESSION
+  // VOICE CHAT STATE
+  let localStream = null;
+  let voiceWanted = false;
+  const voicePeers = new Map();
+
   try {
     session = JSON.parse(localStorage.getItem("unoSession") || "null");
   } catch {
     session = null;
   }
 
-  // HANDLE SHARED ROOM LINK
   const sharedRoom = new URLSearchParams(location.search)
     .get("room")?.trim().toUpperCase();
 
@@ -46,6 +51,59 @@
     toastTimer = setTimeout(() => {
       $("toast").classList.add("hidden");
     }, 2800);
+  }
+
+  // SOUND EFFECTS
+  let audioContext = null;
+
+  function playSound(type) {
+    try {
+      const AudioContextClass =
+        window.AudioContext || window.webkitAudioContext;
+
+      if (!AudioContextClass) return;
+
+      if (!audioContext) {
+        audioContext = new AudioContextClass();
+      }
+
+      if (audioContext.state === "suspended") {
+        audioContext.resume();
+      }
+
+      const now = audioContext.currentTime;
+
+      function tone(frequency, start, duration, volume = 0.12) {
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+
+        oscillator.type = "sine";
+        oscillator.frequency.value = frequency;
+
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(volume, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(
+          0.0001,
+          start + duration
+        );
+
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+
+        oscillator.start(start);
+        oscillator.stop(start + duration + 0.03);
+      }
+
+      if (type === "uno") {
+        tone(660, now, 0.18, 0.15);
+        tone(880, now + 0.16, 0.28, 0.16);
+      } else if (type === "draw") {
+        tone(240, now, 0.08, 0.1);
+        tone(180, now + 0.08, 0.1, 0.08);
+      }
+    } catch (error) {
+      console.warn("Sound could not be played:", error);
+    }
   }
 
   // VIEW MANAGEMENT
@@ -92,6 +150,41 @@
     );
   }
 
+  function getMyPlayer() {
+    return state?.players?.find(player => player.isYou);
+  }
+
+  function isUnoPendingForMe() {
+    return Boolean(
+      state?.unoPendingPlayerId &&
+      state.unoPendingPlayerId === state.meId
+    );
+  }
+
+  function canSelectCard(card) {
+    if (!isMyTurn()) return false;
+
+    if (hasPendingPenalty()) {
+      return card.value === state.pendingDrawType;
+    }
+
+    if (state.hasDrawn) {
+      return card.id === state.drawnCardId;
+    }
+
+    if (card.color === "wild") return true;
+
+    const top = state.topCard;
+
+    return Boolean(
+      top &&
+      (
+        card.color === state.currentColor ||
+        card.value === top.value
+      )
+    );
+  }
+
   // CARD HELPERS
   function cardName(card) {
     const names = {
@@ -132,35 +225,57 @@
     return element;
   }
 
-  // PLAY CARD
-  function openColorModal(cardId) {
-    pendingCardId = cardId;
-    $("colorModal").classList.remove("hidden");
-  }
-
-  function playCard(card) {
+  // SELECT A CARD
+  function selectCard(card) {
     if (!isMyTurn()) {
       return toast("Wait for your turn.");
     }
 
-    if (hasPendingPenalty() && card.value !== state.pendingDrawType) {
+    if (!canSelectCard(card)) {
       return toast(
-        state.pendingDrawType === "draw2"
-          ? "You can only stack another +2 card."
-          : "You can only stack another +4 card."
+        hasPendingPenalty()
+          ? `You must play another ${state.pendingDrawType === "draw2" ? "+2" : "+4"} or draw the penalty.`
+          : "You cannot select that card."
       );
     }
 
-    if (state.hasDrawn && card.id !== state.drawnCardId) {
-      return toast("After drawing, you can only play the card you just drew.");
+    selectedCardId =
+      selectedCardId === card.id ? null : card.id;
+
+    renderHand();
+    renderDiscardButton();
+  }
+
+  // DISCARD SELECTED CARD
+  function discardSelectedCard() {
+    if (!isMyTurn()) {
+      return toast("Wait for your turn.");
+    }
+
+    const card = state?.hand?.find(
+      item => item.id === selectedCardId
+    );
+
+    if (!card) {
+      return toast("Select a card first.");
+    }
+
+    if (!canSelectCard(card)) {
+      return toast("That card cannot be played.");
     }
 
     if (card.color === "wild") {
-      openColorModal(card.id);
+      pendingCardId = card.id;
+      $("colorModal").classList.remove("hidden");
       return;
     }
 
-    socket.emit("game:play", { cardId: card.id });
+    socket.emit("game:play", {
+      cardId: card.id
+    });
+
+    selectedCardId = null;
+    renderDiscardButton();
   }
 
   // TOP CARD AND ACTIVE COLOUR
@@ -188,9 +303,10 @@
 
         container.appendChild(emblem);
       }
+    } else {
+      container.className = "uno-card large";
     }
 
-    // Display the current active colour for every player.
     const color = state.currentColor;
 
     indicator.textContent = color
@@ -207,15 +323,19 @@
 
     state.players.forEach(player => {
       const div = document.createElement("div");
-      div.className = "player-slot";
+
+      div.className =
+        `player-slot${player.isCurrent ? " current" : ""}`;
 
       const name = document.createElement("strong");
+
       name.textContent =
         player.name +
         (player.isYou ? " (You)" : "") +
         (player.isHost ? " · Host" : "");
 
       const status = document.createElement("small");
+
       status.textContent =
         state.status === "waiting"
           ? "Ready to play"
@@ -234,7 +354,9 @@
       .filter(player => !player.isYou)
       .forEach(player => {
         const div = document.createElement("div");
-        div.className = `opponent${player.isCurrent ? " current" : ""}`;
+
+        div.className =
+          `opponent${player.isCurrent ? " current" : ""}`;
 
         const name = document.createElement("strong");
         name.textContent = player.name;
@@ -251,31 +373,68 @@
   function renderHand() {
     $("myHand").innerHTML = "";
 
-    const penaltyActive = hasPendingPenalty();
-
     (state.hand || []).forEach(card => {
-      const isDrawnCard = card.id === state.drawnCardId;
-
-      let disabled = !isMyTurn();
-
-      if (penaltyActive) {
-        disabled = disabled || card.value !== state.pendingDrawType;
-      } else if (state.hasDrawn) {
-        disabled = disabled || !isDrawnCard;
-      }
+      const playable = canSelectCard(card);
+      const disabled = !playable;
 
       const element = createCardElement(card, disabled);
 
-      element.addEventListener("click", () => {
-        if (!isMyTurn()) {
-          return toast("Wait for your turn.");
-        }
+      if (card.id === selectedCardId) {
+        element.classList.add("selected");
+      }
 
-        playCard(card);
+      element.addEventListener("click", () => {
+        selectCard(card);
       });
 
       $("myHand").appendChild(element);
     });
+
+    renderDiscardButton();
+  }
+
+  // DISCARD BUTTON
+  function renderDiscardButton() {
+    const button = $("discardCard");
+
+    const selected = state?.hand?.find(
+      card => card.id === selectedCardId
+    );
+
+    button.disabled =
+      !isMyTurn() ||
+      !selected ||
+      !canSelectCard(selected);
+
+    button.textContent = selected
+      ? "Discard selected card"
+      : "Select a card first";
+  }
+
+  // UNO AND CATCH BUTTONS
+  function renderUnoButtons() {
+    const showUno =
+      state &&
+      state.status === "playing" &&
+      state.hand?.length === 1 &&
+      isUnoPendingForMe();
+
+    const showCatch =
+      state &&
+      state.status === "playing" &&
+      Boolean(state.unoPendingPlayerId) &&
+      !isUnoPendingForMe();
+
+    $("callUno").classList.toggle("hidden", !showUno);
+    $("callUno").disabled = !showUno;
+
+    $("catchUno").classList.toggle("hidden", !showCatch);
+    $("catchUno").disabled = !showCatch;
+
+    if (showCatch) {
+      $("catchUno").textContent =
+        `Catch ${state.unoPendingPlayerName || "UNO"} (+2)`;
+    }
   }
 
   // DRAW BUTTON
@@ -307,6 +466,13 @@
       player => player.id === state.currentPlayerId
     );
 
+    $("gameTop").classList.toggle("my-turn", isMyTurn());
+
+    $("myTurnBadge").classList.toggle(
+      "hidden",
+      !isMyTurn()
+    );
+
     if (isFinished()) {
       $("gameMessage").textContent =
         state.status === "match-finished"
@@ -314,6 +480,13 @@
           : "Round finished";
 
       $("turnBanner").textContent = "Round complete";
+      return;
+    }
+
+    if (state.status === "shuffling") {
+      $("gameMessage").textContent = "Shuffling cards...";
+      $("turnBanner").textContent =
+        "Getting the cards ready. The game will start shortly.";
       return;
     }
 
@@ -346,8 +519,8 @@
 
     $("turnBanner").textContent = isMyTurn()
       ? state.hasDrawn
-        ? "You drew a card. Play it or keep it to end your turn."
-        : "Your turn. Play a matching card or draw one card."
+        ? "You drew a card. Select it and press Discard, or keep it."
+        : "Select a playable card and press Discard, or draw one card."
       : "Waiting for the current player...";
   }
 
@@ -373,12 +546,14 @@
     }
 
     $("drawnCardPreview").innerHTML = "";
-    $("drawnCardPreview").appendChild(createCardElement(drawn, true));
+    $("drawnCardPreview").appendChild(
+      createCardElement(drawn, true)
+    );
 
     $("drawModal").classList.remove("hidden");
   }
 
-  // ROUND RESULTS AND LEADERBOARD
+  // RESULTS AND LEADERBOARD
   function renderResults() {
     const finished = isFinished();
 
@@ -417,7 +592,6 @@
       $("leaderboard").appendChild(row);
     });
 
-    // SHOW EVERY PLAYER'S REMAINING CARDS
     $("finalHands").innerHTML = "";
 
     (state.finalHands || []).forEach(player => {
@@ -441,7 +615,6 @@
       $("finalHands").appendChild(section);
     });
 
-    // MATCH WINNER INFORMATION
     if (state.matchMode === "rounds") {
       $("matchWinner").textContent =
         state.status === "match-finished"
@@ -471,7 +644,7 @@
     $("nextRound").textContent = "Start next round";
   }
 
-  // MAIN RENDER FUNCTION
+  // MAIN RENDER
   function render() {
     if (!state) return;
 
@@ -484,9 +657,11 @@
     $("roomStatusLabel").textContent =
       state.status === "waiting"
         ? "Waiting"
-        : state.status === "playing"
-          ? "In game"
-          : "Finished";
+        : state.status === "shuffling"
+          ? "Shuffling"
+          : state.status === "playing"
+            ? "In game"
+            : "Finished";
 
     const isHost = state.players.some(
       player => player.isYou && player.isHost
@@ -527,6 +702,7 @@
     if (state.status === "waiting") {
       $("resultsPanel").classList.add("hidden");
       $("drawModal").classList.add("hidden");
+      $("shuffleOverlay").classList.add("hidden");
 
       show("roomView");
       return;
@@ -545,7 +721,7 @@
         ? ` of ${state.totalRounds}`
         : " · 500-point match");
 
-    const me = state.players.find(player => player.isYou);
+    const me = getMyPlayer();
     $("myName").textContent = me?.name || "";
 
     renderTurnMessage();
@@ -554,17 +730,24 @@
     renderHand();
     renderDrawButton();
     renderDrawModal();
-
-    $("callUno").disabled =
-      !state.hand ||
-      state.hand.length !== 1 ||
-      state.status !== "playing";
-
+    renderUnoButtons();
     renderResults();
   }
 
-  // SOCKET EVENTS
+  // SHUFFLE ANIMATION
+  function showShuffleAnimation() {
+    clearTimeout(shuffleTimer);
 
+    $("shuffleOverlay").classList.remove("hidden");
+
+    shuffleTimer = setTimeout(() => {
+      $("shuffleOverlay").classList.add("hidden");
+    }, 1900);
+  }
+
+  socket.on("game:shuffle", showShuffleAnimation);
+
+  // SOCKET EVENTS
   socket.on("connect", () => {
     $("connection").classList.add("online");
     $("connectionText").textContent = "Connected";
@@ -577,6 +760,8 @@
   socket.on("disconnect", () => {
     $("connection").classList.remove("online");
     $("connectionText").textContent = "Reconnecting...";
+
+    closeVoicePeers();
   });
 
   socket.on("connect_error", () => {
@@ -585,6 +770,10 @@
 
   socket.on("game:error", message => toast(message));
   socket.on("game:notice", message => toast(message));
+
+  socket.on("game:sound", data => {
+    if (data?.type) playSound(data.type);
+  });
 
   socket.on("room:joined", data => {
     session = {
@@ -599,22 +788,34 @@
       "",
       `${location.pathname}?room=${data.roomId}`
     );
+
+    if (voiceWanted && localStream) {
+      socket.emit("voice:join");
+    }
   });
 
   socket.on("game:state", incoming => {
     state = incoming;
 
-    const me = incoming.players.find(player => player.isYou);
+    const me = incoming.players.find(
+      player => player.isYou
+    );
 
     if (me) {
       state.meId = me.id;
+    }
+
+    if (
+      selectedCardId &&
+      !state.hand?.some(card => card.id === selectedCardId)
+    ) {
+      selectedCardId = null;
     }
 
     render();
   });
 
   // ROOM CREATION AND JOINING
-
   $("roomForm").addEventListener("submit", event => {
     event.preventDefault();
 
@@ -648,7 +849,6 @@
   });
 
   // HOST SETTINGS
-
   function updateMatchSettingsHint() {
     if (!$("matchMode")) return;
 
@@ -691,8 +891,10 @@
     socket.emit("game:start");
   });
 
-  // DRAW AND STACKING
+  // DISCARD
+  $("discardCard").addEventListener("click", discardSelectedCard);
 
+  // DRAW
   $("drawCard").addEventListener("click", () => {
     if (!isMyTurn()) {
       return toast("Wait for your turn.");
@@ -707,6 +909,7 @@
       return toast("You have already drawn a card.");
     }
 
+    selectedCardId = null;
     socket.emit("game:draw");
   });
 
@@ -714,9 +917,12 @@
     if (!isMyTurn() || hasPendingPenalty()) return;
 
     $("drawModal").classList.add("hidden");
+    selectedCardId = null;
+
     socket.emit("game:keep");
   });
 
+  // PLAY DRAWN CARD: SELECT IT, THEN PRESS DISCARD
   $("playDrawnCard").addEventListener("click", () => {
     if (!isMyTurn() || hasPendingPenalty()) return;
 
@@ -726,31 +932,49 @@
 
     if (!card) return;
 
+    selectedCardId = card.id;
+
     $("drawModal").classList.add("hidden");
-    playCard(card);
+
+    renderHand();
+    toast("Card selected. Press Discard to play it.");
   });
 
   // UNO
-
   $("callUno").addEventListener("click", () => {
+    if (!isUnoPendingForMe()) {
+      return toast("You do not need to call UNO right now.");
+    }
+
     socket.emit("game:uno");
   });
 
-  // LEAVE ROOM
+  $("catchUno").addEventListener("click", () => {
+    if (!state?.unoPendingPlayerId) {
+      return toast("There is nobody to catch.");
+    }
 
+    socket.emit("game:catch-uno");
+  });
+
+  // LEAVE ROOM
   function leaveRoom() {
+    leaveVoiceChat();
+
     socket.emit("room:leave");
 
     localStorage.removeItem("unoSession");
 
     session = null;
     state = null;
+    selectedCardId = null;
     pendingCardId = null;
 
     history.replaceState({}, "", location.pathname);
 
     $("drawModal").classList.add("hidden");
     $("colorModal").classList.add("hidden");
+    $("shuffleOverlay").classList.add("hidden");
 
     show("lobbyView");
     setTab("create");
@@ -761,13 +985,12 @@
   $("resultsLeave").addEventListener("click", leaveRoom);
 
   // NEXT ROUND
-
   $("nextRound").addEventListener("click", () => {
+    selectedCardId = null;
     socket.emit("game:next-round");
   });
 
   // COPY ROOM CODE
-
   $("copyCode").addEventListener("click", async () => {
     if (!state) {
       return toast("Room information is unavailable.");
@@ -782,7 +1005,6 @@
   });
 
   // WHATSAPP INVITE
-
   $("shareWhatsApp").addEventListener("click", () => {
     if (!state) {
       return toast("Room information is unavailable.");
@@ -805,7 +1027,6 @@
   });
 
   // WILD CARD COLOUR SELECTION
-
   document.querySelectorAll(".color-choice").forEach(button => {
     button.addEventListener("click", () => {
       if (!pendingCardId) return;
@@ -817,12 +1038,25 @@
         return toast("It is no longer your turn.");
       }
 
+      const card = state?.hand?.find(
+        item => item.id === pendingCardId
+      );
+
+      if (!card || !canSelectCard(card)) {
+        pendingCardId = null;
+        $("colorModal").classList.add("hidden");
+
+        return toast("That card cannot be played.");
+      }
+
       socket.emit("game:play", {
         cardId: pendingCardId,
         color: button.dataset.color
       });
 
       pendingCardId = null;
+      selectedCardId = null;
+
       $("colorModal").classList.add("hidden");
     });
   });
@@ -834,10 +1068,315 @@
     }
   });
 
-  // INITIALIZATION
+  // WEBRTC VOICE CHAT
+  function updateVoiceUI() {
+    const micEnabled = Boolean(
+      localStream &&
+      localStream.getAudioTracks().some(track => track.enabled)
+    );
 
+    if (!localStream) {
+      $("voiceToggle").textContent = "Join voice chat";
+      $("voiceLeave").classList.add("hidden");
+      $("voiceStatus").textContent = "Voice chat is off";
+      return;
+    }
+
+    $("voiceToggle").textContent =
+      micEnabled ? "Mute microphone" : "Unmute microphone";
+
+    $("voiceLeave").classList.remove("hidden");
+
+    $("voiceStatus").textContent =
+      micEnabled
+        ? `Microphone on · ${voicePeers.size} connected`
+        : `Microphone muted · ${voicePeers.size} connected`;
+  }
+
+  function closeVoicePeers() {
+    for (const [playerId, peer] of voicePeers.entries()) {
+      peer.pc.close();
+
+      const audio = document.getElementById(
+        `voice-audio-${playerId}`
+      );
+
+      if (audio) audio.remove();
+    }
+
+    voicePeers.clear();
+    updateVoiceUI();
+  }
+
+  function removeVoicePeer(playerId) {
+    const peer = voicePeers.get(playerId);
+
+    if (peer) {
+      peer.pc.close();
+      voicePeers.delete(playerId);
+    }
+
+    const audio = document.getElementById(
+      `voice-audio-${playerId}`
+    );
+
+    if (audio) audio.remove();
+
+    updateVoiceUI();
+  }
+
+  function sendVoiceSignal(targetPlayerId, signal) {
+    socket.emit("voice:signal", {
+      targetPlayerId,
+      signal
+    });
+  }
+
+  async function createVoicePeer(remotePlayerId, initiator) {
+    if (!localStream || voicePeers.has(remotePlayerId)) return;
+
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        {
+          urls: "stun:stun.l.google.com:19302"
+        }
+      ]
+    });
+
+    const peer = {
+      pc,
+      pendingCandidates: []
+    };
+
+    voicePeers.set(remotePlayerId, peer);
+
+    localStream.getTracks().forEach(track => {
+      pc.addTrack(track, localStream);
+    });
+
+    pc.onicecandidate = event => {
+      if (event.candidate) {
+        sendVoiceSignal(remotePlayerId, {
+          candidate: event.candidate
+        });
+      }
+    };
+
+    pc.ontrack = event => {
+      let audio = document.getElementById(
+        `voice-audio-${remotePlayerId}`
+      );
+
+      if (!audio) {
+        audio = document.createElement("audio");
+        audio.id = `voice-audio-${remotePlayerId}`;
+        audio.autoplay = true;
+        audio.playsInline = true;
+        document.body.appendChild(audio);
+      }
+
+      audio.srcObject = event.streams[0];
+
+      audio.play().catch(() => {
+        toast("Tap the page once to enable incoming voice audio.");
+      });
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (
+        pc.connectionState === "failed" ||
+        pc.connectionState === "closed"
+      ) {
+        removeVoicePeer(remotePlayerId);
+      }
+    };
+
+    if (initiator) {
+      try {
+        const offer = await pc.createOffer();
+
+        await pc.setLocalDescription(offer);
+
+        sendVoiceSignal(remotePlayerId, {
+          description: pc.localDescription
+        });
+      } catch (error) {
+        console.error("Could not create voice offer:", error);
+      }
+    }
+
+    updateVoiceUI();
+  }
+
+  async function handleVoiceSignal(data) {
+    if (!localStream || !data?.fromPlayerId || !data.signal) return;
+
+    const remotePlayerId = data.fromPlayerId;
+
+    if (!voicePeers.has(remotePlayerId)) {
+      await createVoicePeer(remotePlayerId, false);
+    }
+
+    const peer = voicePeers.get(remotePlayerId);
+
+    if (!peer) return;
+
+    const { pc } = peer;
+    const signal = data.signal;
+
+    try {
+      if (signal.description) {
+        await pc.setRemoteDescription(
+          new RTCSessionDescription(signal.description)
+        );
+
+        for (const candidate of peer.pendingCandidates) {
+          await pc.addIceCandidate(
+            new RTCIceCandidate(candidate)
+          );
+        }
+
+        peer.pendingCandidates = [];
+
+        if (signal.description.type === "offer") {
+          const answer = await pc.createAnswer();
+
+          await pc.setLocalDescription(answer);
+
+          sendVoiceSignal(remotePlayerId, {
+            description: pc.localDescription
+          });
+        }
+      }
+
+      if (signal.candidate) {
+        if (pc.remoteDescription) {
+          await pc.addIceCandidate(
+            new RTCIceCandidate(signal.candidate)
+          );
+        } else {
+          peer.pendingCandidates.push(signal.candidate);
+        }
+      }
+    } catch (error) {
+      console.error("Voice connection error:", error);
+    }
+  }
+
+  async function startVoiceChat() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      return toast(
+        "Microphone access requires HTTPS or localhost and a supported browser."
+      );
+    }
+
+    if (!state || !socket.connected) {
+      return toast("Connect to your game room first.");
+    }
+
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        },
+        video: false
+      });
+
+      voiceWanted = true;
+
+      socket.emit("voice:join");
+
+      updateVoiceUI();
+
+      toast("Voice chat enabled.");
+    } catch (error) {
+      console.error("Microphone access error:", error);
+
+      toast(
+        error.name === "NotAllowedError"
+          ? "Microphone permission was denied. Allow microphone access in your browser."
+          : "Could not access your microphone."
+      );
+    }
+  }
+
+  function toggleMicrophone() {
+    if (!localStream) {
+      startVoiceChat();
+      return;
+    }
+
+    const tracks = localStream.getAudioTracks();
+
+    const shouldEnable = tracks.some(track => !track.enabled);
+
+    tracks.forEach(track => {
+      track.enabled = shouldEnable;
+    });
+
+    updateVoiceUI();
+
+    toast(
+      shouldEnable
+        ? "Microphone unmuted."
+        : "Microphone muted."
+    );
+  }
+
+  function leaveVoiceChat() {
+    voiceWanted = false;
+
+    if (socket.connected) {
+      socket.emit("voice:leave");
+    }
+
+    closeVoicePeers();
+
+    if (localStream) {
+      localStream.getTracks().forEach(track => track.stop());
+    }
+
+    localStream = null;
+
+    updateVoiceUI();
+  }
+
+  $("voiceToggle").addEventListener(
+    "click",
+    toggleMicrophone
+  );
+
+  $("voiceLeave").addEventListener(
+    "click",
+    leaveVoiceChat
+  );
+
+  socket.on("voice:peers", async peers => {
+    for (const peer of peers || []) {
+      await createVoicePeer(peer.playerId, true);
+    }
+  });
+
+  socket.on("voice:peer-joined", async data => {
+    if (localStream && data?.playerId) {
+      await createVoicePeer(data.playerId, true);
+    }
+  });
+
+  socket.on("voice:peer-left", data => {
+    if (data?.playerId) {
+      removeVoicePeer(data.playerId);
+    }
+  });
+
+  socket.on("voice:signal", handleVoiceSignal);
+
+  // INITIALIZATION
   setTab(activeTab);
   updateMatchSettingsHint();
+  updateVoiceUI();
   show("lobbyView");
 
 })();

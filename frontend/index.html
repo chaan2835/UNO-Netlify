@@ -8,7 +8,9 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
   <main class="shell">
+
     <header class="header">
       <div class="brand">
         <span class="brand-mark">UNO</span>
@@ -17,42 +19,81 @@
           <p>Play together, from anywhere.</p>
         </div>
       </div>
+
       <div id="connection" class="connection">
         <span class="dot"></span>
         <span id="connectionText">Connecting...</span>
       </div>
     </header>
 
+    <!-- LOBBY -->
     <section id="lobbyView" class="panel lobby">
+
       <div class="eyebrow">REAL-TIME MULTIPLAYER</div>
-      <h2>Bring your friends.<br><span>Play a round.</span></h2>
-      <p class="intro">Create a room and share the code, or join a friend's game. Up to ten players can play together.</p>
+
+      <h2>Bring your friends.<br>
+        <span>Play a round.</span>
+      </h2>
+
+      <p class="intro">
+        Create a room and share the code, or join a friend's game.
+        Up to ten players can play together.
+      </p>
 
       <div class="tabs">
-        <button type="button" class="tab active" data-tab="create">Create room</button>
-        <button type="button" class="tab" data-tab="join">Join room</button>
+        <button type="button" class="tab active" data-tab="create">
+          Create room
+        </button>
+
+        <button type="button" class="tab" data-tab="join">
+          Join room
+        </button>
       </div>
 
       <form id="roomForm">
+
         <label for="playerName">Your name</label>
-        <input id="playerName" maxlength="18" placeholder="Enter your name" autocomplete="nickname" required>
+
+        <input
+          id="playerName"
+          maxlength="18"
+          placeholder="Enter your name"
+          autocomplete="nickname"
+          required
+        >
 
         <div id="joinCodeWrap" class="hidden">
           <label for="roomCode">Room code</label>
-          <input id="roomCode" maxlength="6" placeholder="ABC123" autocomplete="off">
+
+          <input
+            id="roomCode"
+            maxlength="6"
+            placeholder="ABC123"
+            autocomplete="off"
+          >
         </div>
 
-        <button id="roomSubmit" class="primary" type="submit">Create room ↗</button>
+        <button id="roomSubmit" class="primary" type="submit">
+          Create room ↗
+        </button>
+
       </form>
-      <p class="fine">Minimum 2 players · Maximum 10 players</p>
+
+      <p class="fine">
+        Minimum 2 players · Maximum 10 players
+      </p>
+
     </section>
 
+    <!-- ROOM LOBBY -->
     <section id="roomView" class="panel hidden">
+
       <div class="section-head">
         <div>
           <div class="eyebrow">ROOM LOBBY</div>
           <h2>Waiting for players</h2>
         </div>
+
         <span id="roomStatusLabel" class="status">Waiting</span>
       </div>
 
@@ -61,18 +102,31 @@
           <span class="muted-label">SHARE THIS ROOM CODE</span>
           <strong id="roomCodeDisplay">------</strong>
         </div>
+
         <div class="share-actions">
-          <button id="copyCode" class="secondary" type="button">Copy code</button>
-          <button id="shareWhatsApp" class="secondary" type="button">Share on WhatsApp</button>
+          <button id="copyCode" class="secondary" type="button">
+            Copy code
+          </button>
+
+          <button id="shareWhatsApp" class="secondary" type="button">
+            Share on WhatsApp
+          </button>
         </div>
       </div>
 
+      <!-- HOST SETTINGS -->
       <div id="hostSettings" class="settings-panel">
-        <h3>Game settings <span class="host-only">Host only</span></h3>
+
+        <h3>
+          Game settings
+          <span class="host-only">Host only</span>
+        </h3>
 
         <div class="settings-grid">
+
           <div>
             <label for="maxPlayers">Maximum players</label>
+
             <select id="maxPlayers">
               <option value="2">2 players</option>
               <option value="3">3 players</option>
@@ -88,11 +142,19 @@
 
           <div>
             <label for="startingCards">Starting cards per player</label>
-            <input id="startingCards" type="number" min="7" max="20" value="7">
+
+            <input
+              id="startingCards"
+              type="number"
+              min="7"
+              max="20"
+              value="7"
+            >
           </div>
 
           <div>
             <label for="matchMode">Match format</label>
+
             <select id="matchMode">
               <option value="points">Points-based (500 points)</option>
               <option value="rounds">Fixed number of rounds</option>
@@ -101,6 +163,7 @@
 
           <div id="roundsSetting" class="hidden">
             <label for="totalRounds">Number of rounds</label>
+
             <select id="totalRounds">
               <option value="1">1 round</option>
               <option value="2" selected>2 rounds</option>
@@ -109,107 +172,291 @@
               <option value="10">10 rounds</option>
             </select>
           </div>
+
         </div>
 
         <p id="matchSettingsHint" class="fine">
           First player to reach 500 cumulative points wins the match.
         </p>
-        <p class="fine">At least 7 starting cards. The host can increase this up to 20.</p>
+
+        <p class="fine">
+          At least 7 starting cards. The host can increase this up to 20.
+        </p>
+
       </div>
 
+      <!-- PLAYERS -->
       <div class="players-heading">
         <h3>Players</h3>
         <span id="playerCount">0 / 6</span>
       </div>
+
       <div id="playerSlots" class="player-slots"></div>
-      <p id="roomHint" class="fine">Share the room code with your friends.</p>
+
+      <p id="roomHint" class="fine">
+        Share the room code with your friends.
+      </p>
 
       <div class="button-row">
-        <button id="startGame" class="primary" type="button">Start game</button>
-        <button id="leaveRoom" class="secondary" type="button">Leave room</button>
+        <button id="startGame" class="primary" type="button">
+          Start game
+        </button>
+
+        <button id="leaveRoom" class="secondary" type="button">
+          Leave room
+        </button>
       </div>
+
     </section>
 
+    <!-- GAME -->
     <section id="gameView" class="hidden">
-      <div class="game-top">
+
+      <div id="gameTop" class="game-top">
+
         <div>
-          <div class="eyebrow">ROOM <strong id="gameRoomCode">------</strong></div>
+          <div class="eyebrow">
+            ROOM <strong id="gameRoomCode">------</strong>
+          </div>
+
           <h2 id="gameMessage">Your turn</h2>
+
+          <span id="myTurnBadge" class="turn-badge hidden">
+            YOUR TURN
+          </span>
         </div>
-        <button id="gameLeave" class="secondary" type="button">Leave game</button>
+
+        <button id="gameLeave" class="secondary" type="button">
+          Leave game
+        </button>
+
       </div>
 
+      <!-- UNO TABLE -->
       <div class="table">
+
         <div class="table-meta">
           <span id="directionIndicator">Direction: clockwise</span>
           <span id="drawCount"></span>
         </div>
-        <div id="opponents" class="opponents"></div>
-          <div class="center-play">
-            <div class="pile-label">TOP CARD</div>
-              <div id="topCard" class="uno-card large"></div>
 
-              <div id="activeColorIndicator" class="active-color-indicator">
-                ACTIVE COLOR: NOT SET
-              </div>
+        <div id="opponents" class="opponents"></div>
+
+        <!-- SHUFFLE ANIMATION -->
+        <div id="shuffleOverlay" class="shuffle-overlay hidden">
+          <div class="shuffle-cards">
+            <div class="shuffle-card shuffle-card-one">UNO</div>
+            <div class="shuffle-card shuffle-card-two">UNO</div>
+            <div class="shuffle-card shuffle-card-three">UNO</div>
           </div>
-        <div id="turnBanner" class="turn-banner">Waiting for game state...</div>
+
+          <h3>Shuffling cards...</h3>
+          <p>Get ready to play!</p>
+        </div>
+
+        <!-- CENTER PLAY AREA -->
+        <div class="center-play">
+
+          <div class="pile-label">TOP CARD</div>
+
+          <div id="topCard" class="uno-card large"></div>
+
+          <div
+            id="activeColorIndicator"
+            class="active-color-indicator"
+          >
+            ACTIVE COLOR: NOT SET
+          </div>
+
+        </div>
+
+        <div id="turnBanner" class="turn-banner">
+          Waiting for game state...
+        </div>
+
       </div>
 
+      <!-- PLAYER HAND -->
       <div class="hand-area">
+
         <div class="hand-heading">
           <h3>Your hand</h3>
           <span id="myName"></span>
         </div>
+
         <div id="myHand" class="hand"></div>
+
         <div class="game-actions">
-          <button id="drawCard" class="primary" type="button">Draw card</button>
-          <button id="callUno" class="uno-button" type="button">UNO!</button>
+
+          <button id="discardCard" class="discard-button" type="button" disabled>
+            Select a card first
+          </button>
+
+          <button id="drawCard" class="primary" type="button">
+            Draw one card
+          </button>
+
+          <button id="callUno" class="uno-button hidden" type="button">
+            UNO!
+          </button>
+
+          <button id="catchUno" class="catch-button hidden" type="button">
+            Catch UNO (+2)
+          </button>
+
         </div>
+
+        <p class="fine">
+          Select a playable card and press Discard to play it.
+        </p>
+
       </div>
 
+      <!-- VOICE CHAT -->
+      <section class="voice-panel">
+
+        <div>
+          <h3>Voice chat</h3>
+
+          <p id="voiceStatus">
+            Voice chat is off
+          </p>
+        </div>
+
+        <div class="voice-actions">
+
+          <button
+            id="voiceToggle"
+            class="voice-button"
+            type="button"
+          >
+            Join voice chat
+          </button>
+
+          <button
+            id="voiceLeave"
+            class="secondary hidden"
+            type="button"
+          >
+            Leave voice
+          </button>
+
+        </div>
+
+        <p class="fine">
+          Allow microphone access to talk with other players.
+        </p>
+
+      </section>
+
+      <!-- RESULTS -->
       <section id="resultsPanel" class="panel results-panel hidden">
+
         <div class="eyebrow">ROUND RESULTS</div>
+
         <h2 id="winnerText">Winner</h2>
+
         <p id="roundPoints" class="intro"></p>
 
         <h3>Match leaderboard</h3>
+
         <div id="leaderboard"></div>
 
         <h3>Players' final cards</h3>
+
         <div id="finalHands"></div>
 
         <p id="matchWinner" class="match-winner"></p>
 
-        <button id="nextRound" class="primary" type="button">Start next round</button>
-        <button id="resultsLeave" class="secondary" type="button">Leave room</button>
+        <button id="nextRound" class="primary" type="button">
+          Start next round
+        </button>
+
+        <button id="resultsLeave" class="secondary" type="button">
+          Leave room
+        </button>
+
       </section>
+
     </section>
+
   </main>
 
+  <!-- DRAW MODAL -->
   <div id="drawModal" class="modal hidden">
+
     <div class="modal-box">
+
       <h3>You drew a playable card!</h3>
-      <p>Would you like to play it or keep it?</p>
-      <div id="drawnCardPreview" class="drawn-card-preview"></div>
+
+      <p>
+        Would you like to play it or keep it?
+      </p>
+
+      <div
+        id="drawnCardPreview"
+        class="drawn-card-preview"
+      ></div>
+
       <div class="modal-actions">
-        <button id="keepDrawnCard" class="secondary" type="button">Keep card</button>
-        <button id="playDrawnCard" class="primary" type="button">Play card</button>
+
+        <button id="keepDrawnCard" class="secondary" type="button">
+          Keep card
+        </button>
+
+        <button id="playDrawnCard" class="primary" type="button">
+          Select card
+        </button>
+
       </div>
+
     </div>
+
   </div>
 
+  <!-- WILD CARD COLOUR MODAL -->
   <div id="colorModal" class="modal hidden">
+
     <div class="modal-box">
+
       <h3>Choose a color</h3>
+
       <p>Select the color for your wild card.</p>
+
       <div class="color-options">
-        <button data-color="red" class="color-choice red" aria-label="Red"></button>
-        <button data-color="yellow" class="color-choice yellow" aria-label="Yellow"></button>
-        <button data-color="green" class="color-choice green" aria-label="Green"></button>
-        <button data-color="blue" class="color-choice blue" aria-label="Blue"></button>
+
+        <button
+          data-color="red"
+          class="color-choice red"
+          aria-label="Red"
+          type="button"
+        ></button>
+
+        <button
+          data-color="yellow"
+          class="color-choice yellow"
+          aria-label="Yellow"
+          type="button"
+        ></button>
+
+        <button
+          data-color="green"
+          class="color-choice green"
+          aria-label="Green"
+          type="button"
+        ></button>
+
+        <button
+          data-color="blue"
+          class="color-choice blue"
+          aria-label="Blue"
+          type="button"
+        ></button>
+
       </div>
+
     </div>
+
   </div>
 
   <div id="toast" class="toast hidden"></div>
@@ -217,5 +464,6 @@
   <script src="config.js"></script>
   <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
   <script src="app.js"></script>
+
 </body>
 </html>
