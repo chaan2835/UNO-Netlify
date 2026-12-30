@@ -17,9 +17,7 @@
   let toastTimer = null;
 
   try {
-    session = JSON.parse(
-      localStorage.getItem("unoSession") || "null"
-    );
+    session = JSON.parse(localStorage.getItem("unoSession") || "null");
   } catch {
     session = null;
   }
@@ -55,16 +53,10 @@
     activeTab = tab;
 
     document.querySelectorAll(".tab").forEach(button => {
-      button.classList.toggle(
-        "active",
-        button.dataset.tab === tab
-      );
+      button.classList.toggle("active", button.dataset.tab === tab);
     });
 
-    $("joinCodeWrap").classList.toggle(
-      "hidden",
-      tab !== "join"
-    );
+    $("joinCodeWrap").classList.toggle("hidden", tab !== "join");
 
     $("roomSubmit").textContent =
       tab === "join" ? "Join room ↗" : "Create room ↗";
@@ -124,10 +116,8 @@
 
     if (card.color === "wild") {
       const emblem = document.createElement("span");
-
       emblem.className = "wild-emblem";
       emblem.setAttribute("aria-hidden", "true");
-
       element.appendChild(emblem);
     }
 
@@ -144,22 +134,16 @@
       return toast("Wait for your turn.");
     }
 
-    // While a penalty is active, only the matching card
-    // can be played.
-    if (hasPendingPenalty()) {
-      if (card.value !== state.pendingDrawType) {
-        return toast(
-          state.pendingDrawType === "draw2"
-            ? "You can only stack another +2 card."
-            : "You can only stack another +4 card."
-        );
-      }
+    if (hasPendingPenalty() && card.value !== state.pendingDrawType) {
+      return toast(
+        state.pendingDrawType === "draw2"
+          ? "You can only stack another +2 card."
+          : "You can only stack another +4 card."
+      );
     }
 
     if (state.hasDrawn && card.id !== state.drawnCardId) {
-      return toast(
-        "After drawing, you can only play the card you just drew."
-      );
+      return toast("After drawing, you can only play the card you just drew.");
     }
 
     if (card.color === "wild") {
@@ -167,14 +151,11 @@
       return;
     }
 
-    socket.emit("game:play", {
-      cardId: card.id
-    });
+    socket.emit("game:play", { cardId: card.id });
   }
 
   function renderTopCard() {
     const container = $("topCard");
-
     container.innerHTML = "";
 
     if (!state.topCard) return;
@@ -189,10 +170,8 @@
 
     if (state.topCard.color === "wild") {
       const emblem = document.createElement("span");
-
       emblem.className = "wild-emblem";
       emblem.setAttribute("aria-hidden", "true");
-
       container.appendChild(emblem);
     }
   }
@@ -205,21 +184,18 @@
       div.className = "player-slot";
 
       const name = document.createElement("strong");
-
       name.textContent =
         player.name +
         (player.isYou ? " (You)" : "") +
         (player.isHost ? " · Host" : "");
 
       const status = document.createElement("small");
-
       status.textContent =
         state.status === "waiting"
           ? "Ready to play"
           : `${player.cardCount} cards`;
 
       div.append(name, status);
-
       $("playerSlots").appendChild(div);
     });
   }
@@ -231,9 +207,7 @@
       .filter(player => !player.isYou)
       .forEach(player => {
         const div = document.createElement("div");
-
-        div.className =
-          `opponent${player.isCurrent ? " current" : ""}`;
+        div.className = `opponent${player.isCurrent ? " current" : ""}`;
 
         const name = document.createElement("strong");
         name.textContent = player.name;
@@ -242,7 +216,6 @@
         cards.textContent = `${player.cardCount} cards`;
 
         div.append(name, cards);
-
         $("opponents").appendChild(div);
       });
   }
@@ -258,21 +231,15 @@
       let disabled = !isMyTurn();
 
       if (penaltyActive) {
-        // Only the same penalty card type can be stacked.
-        disabled = disabled ||
-          card.value !== state.pendingDrawType;
+        disabled = disabled || card.value !== state.pendingDrawType;
       } else if (state.hasDrawn) {
-        // After a normal draw, only the drawn card can be played.
         disabled = disabled || !isDrawnCard;
       }
 
       const element = createCardElement(card, disabled);
 
       element.addEventListener("click", () => {
-        if (!isMyTurn()) {
-          return toast("Wait for your turn.");
-        }
-
+        if (!isMyTurn()) return toast("Wait for your turn.");
         playCard(card);
       });
 
@@ -291,10 +258,7 @@
 
     if (hasPendingPenalty()) {
       button.disabled = false;
-
-      button.textContent =
-        `Draw ${state.pendingDrawCount} cards`;
-
+      button.textContent = `Draw ${state.pendingDrawCount} cards`;
       return;
     }
 
@@ -310,8 +274,6 @@
       player => player.id === state.currentPlayerId
     );
 
-    const penaltyActive = hasPendingPenalty();
-
     if (isFinished()) {
       $("gameMessage").textContent =
         state.status === "match-finished"
@@ -319,28 +281,24 @@
           : "Round finished";
 
       $("turnBanner").textContent = "Round complete";
-
       return;
     }
 
-    if (penaltyActive) {
-      const cardName = state.pendingDrawType === "draw2"
-        ? "+2"
-        : "+4";
+    if (hasPendingPenalty()) {
+      const penaltyCard = state.pendingDrawType === "draw2" ? "+2" : "+4";
 
       if (isMyTurn()) {
         $("gameMessage").textContent = "Your turn";
-
         $("turnBanner").textContent =
           `Penalty: ${state.pendingDrawCount} cards. ` +
-          `Play another ${cardName} to stack or draw all ` +
+          `Play another ${penaltyCard} to stack or draw all ` +
           `${state.pendingDrawCount} cards and lose your turn.`;
       } else {
         $("gameMessage").textContent =
           `${current?.name || "Opponent"}'s turn`;
 
         $("turnBanner").textContent =
-          `${current?.name || "Opponent"} must stack ${cardName} ` +
+          `${current?.name || "Opponent"} must stack ${penaltyCard} ` +
           `or draw ${state.pendingDrawCount} cards.`;
       }
 
@@ -379,26 +337,21 @@
     }
 
     $("drawnCardPreview").innerHTML = "";
-
-    $("drawnCardPreview").appendChild(
-      createCardElement(drawn, true)
-    );
-
+    $("drawnCardPreview").appendChild(createCardElement(drawn, true));
     $("drawModal").classList.remove("hidden");
   }
 
   function renderResults() {
     const finished = isFinished();
 
-    $("resultsPanel").classList.toggle(
-      "hidden",
-      !finished
-    );
+    $("resultsPanel").classList.toggle("hidden", !finished);
 
     if (!finished) return;
 
+    const roundNumber = state.roundsPlayed || 1;
+
     $("winnerText").textContent =
-      `🏆 ${state.roundWinner} wins this round!`;
+      `🏆 ${state.roundWinner} wins round ${roundNumber}!`;
 
     $("roundPoints").textContent =
       `${state.roundWinner} earned ${state.roundPoints} points this round.`;
@@ -415,11 +368,14 @@
       const name = document.createElement("span");
       name.textContent = player.name;
 
+      const details = document.createElement("small");
+      details.textContent =
+        `${player.roundsWon || 0} rounds won`;
+
       const score = document.createElement("strong");
       score.textContent = `${player.score} pts`;
 
-      row.append(rank, name, score);
-
+      row.append(rank, name, details, score);
       $("leaderboard").appendChild(row);
     });
 
@@ -430,7 +386,6 @@
       section.className = "final-player";
 
       const heading = document.createElement("strong");
-
       heading.textContent =
         `${player.name} (${player.cards.length} cards)`;
 
@@ -440,19 +395,25 @@
       cards.className = "final-card-list";
 
       player.cards.forEach(card => {
-        cards.appendChild(
-          createCardElement(card, true)
-        );
+        cards.appendChild(createCardElement(card, true));
       });
 
       section.appendChild(cards);
       $("finalHands").appendChild(section);
     });
 
-    $("matchWinner").textContent =
-      state.status === "match-finished"
-        ? `🏆 ${state.matchWinner} has won the match with at least 500 points!`
-        : "First player to reach 500 points wins the match.";
+    if (state.matchMode === "rounds") {
+      $("matchWinner").textContent =
+        state.status === "match-finished"
+          ? `🏆 ${state.matchWinner} won the ${state.totalRounds}-round match!`
+          : `Round ${state.roundsPlayed} of ${state.totalRounds} completed. ` +
+            `The match continues.`;
+    } else {
+      $("matchWinner").textContent =
+        state.status === "match-finished"
+          ? `🏆 ${state.matchWinner} won the match by reaching ${state.leaderboard.find(p => p.name === state.matchWinner)?.score || 500} points!`
+          : `First player to reach 500 cumulative points wins.`;
+    }
 
     const isHost = state.players.some(
       player => player.isYou && player.isHost
@@ -461,13 +422,8 @@
     const canStartNext =
       isHost && state.status === "finished";
 
-    $("nextRound").classList.toggle(
-      "hidden",
-      !canStartNext
-    );
-
+    $("nextRound").classList.toggle("hidden", !canStartNext);
     $("nextRound").disabled = !canStartNext;
-
     $("nextRound").textContent = "Start next round";
   }
 
@@ -498,6 +454,15 @@
 
     $("maxPlayers").value = String(state.maxPlayers);
     $("startingCards").value = String(state.startingCards);
+    $("matchMode").value = state.matchMode || "points";
+    $("totalRounds").value = String(state.totalRounds || 2);
+
+    $("roundsSetting").classList.toggle(
+      "hidden",
+      state.matchMode !== "rounds"
+    );
+
+    updateMatchSettingsHint();
 
     renderPlayers();
 
@@ -517,9 +482,7 @@
     if (state.status === "waiting") {
       $("resultsPanel").classList.add("hidden");
       $("drawModal").classList.add("hidden");
-
       show("roomView");
-
       return;
     }
 
@@ -531,10 +494,12 @@
         : "Direction: counter-clockwise";
 
     $("drawCount").textContent =
-      `Starting cards: ${state.startingCards}`;
+      `Round ${state.roundsPlayed + 1}` +
+      (state.matchMode === "rounds"
+        ? ` of ${state.totalRounds}`
+        : " · 500-point match");
 
     const me = state.players.find(player => player.isYou);
-
     $("myName").textContent = me?.name || "";
 
     renderTurnMessage();
@@ -552,9 +517,7 @@
     renderResults();
   }
 
-  // --------------------------------------------------
   // SOCKET EVENTS
-  // --------------------------------------------------
 
   socket.on("connect", () => {
     $("connection").classList.add("online");
@@ -574,13 +537,8 @@
     $("connectionText").textContent = "Connection failed";
   });
 
-  socket.on("game:error", message => {
-    toast(message);
-  });
-
-  socket.on("game:notice", message => {
-    toast(message);
-  });
+  socket.on("game:error", message => toast(message));
+  socket.on("game:notice", message => toast(message));
 
   socket.on("room:joined", data => {
     session = {
@@ -588,10 +546,7 @@
       playerToken: data.playerToken
     };
 
-    localStorage.setItem(
-      "unoSession",
-      JSON.stringify(session)
-    );
+    localStorage.setItem("unoSession", JSON.stringify(session));
 
     history.replaceState(
       {},
@@ -603,9 +558,7 @@
   socket.on("game:state", incoming => {
     state = incoming;
 
-    const me = incoming.players.find(
-      player => player.isYou
-    );
+    const me = incoming.players.find(player => player.isYou);
 
     if (me) {
       state.meId = me.id;
@@ -614,39 +567,26 @@
     render();
   });
 
-  // --------------------------------------------------
   // ROOM CREATION AND JOINING
-  // --------------------------------------------------
 
   $("roomForm").addEventListener("submit", event => {
     event.preventDefault();
 
     const name = $("playerName").value.trim();
 
-    if (!name) {
-      return toast("Enter your name.");
-    }
-
-    if (!socket.connected) {
-      return toast("Connecting to server. Try again.");
-    }
+    if (!name) return toast("Enter your name.");
+    if (!socket.connected) return toast("Connecting to server. Try again.");
 
     if (activeTab === "create") {
       socket.emit("room:create", { name });
     } else {
-      const roomId = $("roomCode")
-        .value.trim().toUpperCase();
+      const roomId = $("roomCode").value.trim().toUpperCase();
 
       if (!/^[A-Z0-9]{6}$/.test(roomId)) {
-        return toast(
-          "Enter a valid 6-character room code."
-        );
+        return toast("Enter a valid 6-character room code.");
       }
 
-      socket.emit("room:join", {
-        roomId,
-        name
-      });
+      socket.emit("room:join", { roomId, name });
     }
   });
 
@@ -656,45 +596,56 @@
     });
   });
 
-  // --------------------------------------------------
   // HOST SETTINGS
-  // --------------------------------------------------
+
+  function updateMatchSettingsHint() {
+    if (!$("matchMode")) return;
+
+    if ($("matchMode").value === "rounds") {
+      $("matchSettingsHint").textContent =
+        `The player with the highest cumulative score after ` +
+        `${$("totalRounds").value} rounds wins the match.`;
+    } else {
+      $("matchSettingsHint").textContent =
+        "First player to reach 500 cumulative points wins the match.";
+    }
+  }
 
   function updateRoomSettings() {
     if (!state) return;
 
+    const matchMode = $("matchMode").value;
+
+    $("roundsSetting").classList.toggle(
+      "hidden",
+      matchMode !== "rounds"
+    );
+
+    updateMatchSettingsHint();
+
     socket.emit("room:settings", {
       maxPlayers: Number($("maxPlayers").value),
-      startingCards: Number($("startingCards").value)
+      startingCards: Number($("startingCards").value),
+      matchMode,
+      totalRounds: Number($("totalRounds").value)
     });
   }
 
-  $("maxPlayers").addEventListener(
-    "change",
-    updateRoomSettings
-  );
-
-  $("startingCards").addEventListener(
-    "change",
-    updateRoomSettings
-  );
+  $("maxPlayers").addEventListener("change", updateRoomSettings);
+  $("startingCards").addEventListener("change", updateRoomSettings);
+  $("matchMode").addEventListener("change", updateRoomSettings);
+  $("totalRounds").addEventListener("change", updateRoomSettings);
 
   $("startGame").addEventListener("click", () => {
     socket.emit("game:start");
   });
 
-  // --------------------------------------------------
   // DRAW AND STACKING
-  // --------------------------------------------------
 
   $("drawCard").addEventListener("click", () => {
-    if (!isMyTurn()) {
-      return toast("Wait for your turn.");
-    }
+    if (!isMyTurn()) return toast("Wait for your turn.");
 
     if (hasPendingPenalty()) {
-      // Backend automatically draws the full accumulated
-      // penalty and skips this player's turn.
       socket.emit("game:draw");
       return;
     }
@@ -706,16 +657,13 @@
     socket.emit("game:draw");
   });
 
-  // Normal drawn card: keep it and end your turn.
   $("keepDrawnCard").addEventListener("click", () => {
     if (!isMyTurn() || hasPendingPenalty()) return;
 
     $("drawModal").classList.add("hidden");
-
     socket.emit("game:keep");
   });
 
-  // Normal drawn card: play it.
   $("playDrawnCard").addEventListener("click", () => {
     if (!isMyTurn() || hasPendingPenalty()) return;
 
@@ -726,21 +674,16 @@
     if (!card) return;
 
     $("drawModal").classList.add("hidden");
-
     playCard(card);
   });
 
-  // --------------------------------------------------
   // UNO
-  // --------------------------------------------------
 
   $("callUno").addEventListener("click", () => {
     socket.emit("game:uno");
   });
 
-  // --------------------------------------------------
   // LEAVE ROOM
-  // --------------------------------------------------
 
   function leaveRoom() {
     socket.emit("room:leave");
@@ -751,11 +694,7 @@
     state = null;
     pendingCardId = null;
 
-    history.replaceState(
-      {},
-      "",
-      location.pathname
-    );
+    history.replaceState({}, "", location.pathname);
 
     $("drawModal").classList.add("hidden");
     $("colorModal").classList.add("hidden");
@@ -768,22 +707,16 @@
   $("gameLeave").addEventListener("click", leaveRoom);
   $("resultsLeave").addEventListener("click", leaveRoom);
 
-  // --------------------------------------------------
   // NEXT ROUND
-  // --------------------------------------------------
 
   $("nextRound").addEventListener("click", () => {
     socket.emit("game:next-round");
   });
 
-  // --------------------------------------------------
   // COPY ROOM CODE
-  // --------------------------------------------------
 
   $("copyCode").addEventListener("click", async () => {
-    if (!state) {
-      return toast("Room information is unavailable.");
-    }
+    if (!state) return toast("Room information is unavailable.");
 
     try {
       await navigator.clipboard.writeText(state.roomId);
@@ -793,20 +726,12 @@
     }
   });
 
-  // --------------------------------------------------
   // WHATSAPP INVITE
-  // --------------------------------------------------
 
   $("shareWhatsApp").addEventListener("click", () => {
-    if (!state) {
-      return toast("Room information is unavailable.");
-    }
+    if (!state) return toast("Room information is unavailable.");
 
-    const roomUrl = new URL(
-      location.pathname,
-      location.origin
-    );
-
+    const roomUrl = new URL(location.pathname, location.origin);
     roomUrl.searchParams.set("room", state.roomId);
 
     const message =
@@ -822,9 +747,7 @@
     );
   });
 
-  // --------------------------------------------------
   // WILD CARD COLOUR SELECTION
-  // --------------------------------------------------
 
   document.querySelectorAll(".color-choice").forEach(button => {
     button.addEventListener("click", () => {
@@ -833,7 +756,6 @@
       if (!isMyTurn()) {
         pendingCardId = null;
         $("colorModal").classList.add("hidden");
-
         return toast("It is no longer your turn.");
       }
 
@@ -843,7 +765,6 @@
       });
 
       pendingCardId = null;
-
       $("colorModal").classList.add("hidden");
     });
   });
@@ -851,15 +772,13 @@
   $("colorModal").addEventListener("click", event => {
     if (event.target === $("colorModal")) {
       pendingCardId = null;
-
       $("colorModal").classList.add("hidden");
     }
   });
 
-  // --------------------------------------------------
   // INITIALIZATION
-  // --------------------------------------------------
 
   setTab(activeTab);
+  updateMatchSettingsHint();
   show("lobbyView");
 })();
