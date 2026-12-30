@@ -38,6 +38,7 @@ function generateRoomCode() {
       ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)]
     ).join("");
   } while (rooms.has(code));
+
   return code;
 }
 
@@ -54,6 +55,7 @@ function shuffle(deck) {
     const j = Math.floor(Math.random() * (i + 1));
     [deck[i], deck[j]] = [deck[j], deck[i]];
   }
+
   return deck;
 }
 
@@ -90,7 +92,6 @@ function createDeck(requiredCards = 108) {
 
 function reshuffleIfNeeded(room) {
   if (room.deck.length > 0) return;
-
   if (room.discard.length <= 1) return;
 
   const top = room.discard.pop();
@@ -101,7 +102,9 @@ function reshuffleIfNeeded(room) {
 function drawCards(room, player, count) {
   for (let i = 0; i < count; i++) {
     reshuffleIfNeeded(room);
+
     if (!room.deck.length) break;
+
     player.hand.push(room.deck.pop());
   }
 }
@@ -112,6 +115,7 @@ function topCard(room) {
 
 function canPlay(card, room) {
   const top = topCard(room);
+
   return card.color === "wild" ||
     card.color === room.currentColor ||
     card.value === top.value;
@@ -119,7 +123,12 @@ function canPlay(card, room) {
 
 function advanceTurn(room, steps = 1) {
   const count = room.players.length;
-  room.turn = (room.turn + room.direction * steps + count * 100) % count;
+
+  if (!count) return;
+
+  room.turn =
+    (room.turn + room.direction * steps + count * 100) % count;
+
   room.hasDrawn = false;
   room.drawnCardId = null;
   room.drawnCardPlayable = false;
@@ -138,36 +147,65 @@ function calculateRoundPoints(room, winner) {
 
   for (const player of room.players) {
     if (player.id === winner.id) continue;
-    points += player.hand.reduce((sum, card) => sum + scoreCard(card), 0);
+
+    points += player.hand.reduce(
+      (sum, card) => sum + scoreCard(card),
+      0
+    );
   }
 
   winner.score += points;
+
   return points;
+}
+
+function clearPendingPenalty(room) {
+  room.pendingDrawType = null;
+  room.pendingDrawCount = 0;
 }
 
 function publicState(room, recipient) {
   const current = room.players[room.turn];
 
-  const finished = room.status === "finished" ||
+  const finished =
+    room.status === "finished" ||
     room.status === "match-finished";
 
   const data = {
     roomId: room.id,
     status: room.status,
+
     maxPlayers: room.maxPlayers,
     startingCards: room.startingCards,
+
     direction: room.direction,
     currentColor: room.currentColor,
     topCard: topCard(room) || null,
+
     currentPlayerId: current?.id || null,
+
     roundWinner: room.roundWinner || null,
     matchWinner: room.matchWinner || null,
     roundPoints: room.roundPoints || 0,
-    hasDrawn: room.hasDrawn && current?.id === recipient.id,
-    drawnCardId: room.drawnCardId && current?.id === recipient.id
-      ? room.drawnCardId : null,
-    drawnCardPlayable: room.drawnCardPlayable &&
+
+    // Stacking information
+    pendingDrawType: room.pendingDrawType,
+    pendingDrawCount: room.pendingDrawCount,
+
+    hasDrawn:
+      room.hasDrawn &&
       current?.id === recipient.id,
+
+    drawnCardId:
+      room.drawnCardId &&
+      current?.id === recipient.id
+        ? room.drawnCardId
+        : null,
+
+    drawnCardPlayable:
+      room.drawnCardPlayable &&
+      current?.id === recipient.id,
+
     players: room.players.map((player, index) => ({
       id: player.id,
       name: player.name,
@@ -177,6 +215,7 @@ function publicState(room, recipient) {
       isCurrent: index === room.turn,
       isYou: player.id === recipient.id
     })),
+
     hand: recipient.hand
   };
 
@@ -203,7 +242,10 @@ function emitRoom(room) {
     if (!player.socketId) continue;
 
     const client = io.sockets.sockets.get(player.socketId);
-    if (client) client.emit("game:state", publicState(room, player));
+
+    if (client) {
+      client.emit("game:state", publicState(room, player));
+    }
   }
 }
 
@@ -222,25 +264,32 @@ function findPlayer(room, socket) {
 }
 
 function requireHost(room, player) {
-  if (player.id !== room.hostId) {
+  if (!player || player.id !== room.hostId) {
     throw new Error("Only the host can do this.");
   }
 }
 
 function startRound(room) {
   room.status = "playing";
+
   room.roundWinner = null;
   room.matchWinner = null;
   room.roundPoints = 0;
+
   room.direction = 1;
   room.turn = 0;
+
   room.hasDrawn = false;
   room.drawnCardId = null;
   room.drawnCardPlayable = false;
+
+  clearPendingPenalty(room);
+
   room.currentColor = null;
   room.discard = [];
 
   const needed = room.players.length * room.startingCards + 1;
+
   room.deck = createDeck(Math.max(108, needed + 20));
 
   room.players.forEach(player => {
@@ -283,26 +332,73 @@ function finishRound(room, winner) {
   room.hasDrawn = false;
   room.drawnCardId = null;
   room.drawnCardPlayable = false;
+
+  clearPendingPenalty(room);
 }
 
+/*
+  STACKING RULES
+
+  draw2 can only stack on draw2.
+  wild4 can only stack on wild4.
+
+  +2 and +4 cannot be mixed.
+
+  The accumulated penalty is resolved when a player
+  draws the cards and loses their turn.
+*/
+
 function playCard(room, player, cardId, chosenColor) {
-  if (room.status !== "playing") throw new Error("The game is not active.");
-  if (room.players[room.turn] !== player) throw new Error("It is not your turn.");
+  if (room.status !== "playing") {
+    throw new Error("The game is not active.");
+  }
+
+  if (!player || room.players[room.turn] !== player) {
+    throw new Error("It is not your turn.");
+  }
 
   if (room.hasDrawn && cardId !== room.drawnCardId) {
-    throw new Error("After drawing, you can only play the card you just drew.");
+    throw new Error(
+      "After drawing, you can only play the card you just drew."
+    );
   }
 
   const index = player.hand.findIndex(card => card.id === cardId);
-  if (index < 0) throw new Error("Card not found in your hand.");
+
+  if (index < 0) {
+    throw new Error("Card not found in your hand.");
+  }
 
   const card = player.hand[index];
 
-  if (!canPlay(card, room)) throw new Error("You cannot play that card.");
+  const penaltyActive = room.pendingDrawCount > 0;
 
-  if (card.value === "wild4" &&
-      player.hand.some(item => item.id !== card.id && item.color === room.currentColor)) {
-    throw new Error("You cannot play Wild Draw Four while holding a card of the current color.");
+  // During a penalty, only the same type can be stacked.
+  if (penaltyActive) {
+    if (card.value !== room.pendingDrawType) {
+      throw new Error(
+        room.pendingDrawType === "draw2"
+          ? "You must stack another +2 or draw the accumulated cards."
+          : "You must stack another +4 or draw the accumulated cards."
+      );
+    }
+  } else {
+    if (!canPlay(card, room)) {
+      throw new Error("You cannot play that card.");
+    }
+
+    // Normal Wild Draw Four restriction.
+    if (
+      card.value === "wild4" &&
+      player.hand.some(item =>
+        item.id !== card.id &&
+        item.color === room.currentColor
+      )
+    ) {
+      throw new Error(
+        "You cannot play Wild Draw Four while holding a card of the current color."
+      );
+    }
   }
 
   if (card.color === "wild" && !COLORS.includes(chosenColor)) {
@@ -311,11 +407,35 @@ function playCard(room, player, cardId, chosenColor) {
 
   player.hand.splice(index, 1);
   room.discard.push(card);
-  room.currentColor = card.color === "wild" ? chosenColor : card.color;
+
+  room.currentColor =
+    card.color === "wild" ? chosenColor : card.color;
 
   room.hasDrawn = false;
   room.drawnCardId = null;
   room.drawnCardPlayable = false;
+
+  if (card.value === "draw2" || card.value === "wild4") {
+    const penalty = card.value === "draw2" ? 2 : 4;
+
+    if (room.pendingDrawCount > 0) {
+      // Same-type stacking only.
+      room.pendingDrawCount += penalty;
+    } else {
+      room.pendingDrawType = card.value;
+      room.pendingDrawCount = penalty;
+    }
+
+    // Give the next player a chance to stack or draw.
+    advanceTurn(room);
+
+    return;
+  }
+
+  // A normal card cannot resolve an active penalty.
+  if (penaltyActive) {
+    throw new Error("You must stack the matching penalty card.");
+  }
 
   if (player.hand.length === 0) {
     finishRound(room, player);
@@ -329,19 +449,10 @@ function playCard(room, player, cardId, chosenColor) {
 
     case "reverse":
       room.direction *= -1;
-      advanceTurn(room, room.players.length === 2 ? 2 : 1);
-      break;
-
-    case "draw2":
-      advanceTurn(room);
-      drawCards(room, room.players[room.turn], 2);
-      advanceTurn(room);
-      break;
-
-    case "wild4":
-      advanceTurn(room);
-      drawCards(room, room.players[room.turn], 4);
-      advanceTurn(room);
+      advanceTurn(
+        room,
+        room.players.length === 2 ? 2 : 1
+      );
       break;
 
     default:
@@ -351,7 +462,10 @@ function playCard(room, player, cardId, chosenColor) {
 
 function removePlayer(room, player) {
   const oldIndex = room.players.indexOf(player);
-  room.players = room.players.filter(item => item.id !== player.id);
+
+  room.players = room.players.filter(
+    item => item.id !== player.id
+  );
 
   if (!room.players.length) {
     rooms.delete(room.id);
@@ -363,8 +477,19 @@ function removePlayer(room, player) {
     room.players[0].isHost = true;
   }
 
-  if (oldIndex < room.turn) room.turn--;
-  if (room.turn >= room.players.length) room.turn = 0;
+  if (oldIndex < room.turn) {
+    room.turn--;
+  }
+
+  if (room.turn >= room.players.length) {
+    room.turn = 0;
+  }
+
+  // If a player leaves during a penalty, preserve the penalty
+  // and let the next player resolve it.
+  room.hasDrawn = false;
+  room.drawnCardId = null;
+  room.drawnCardPlayable = false;
 }
 
 io.on("connection", socket => {
@@ -372,9 +497,13 @@ io.on("connection", socket => {
 
   socket.on("room:create", ({ name } = {}) => {
     name = String(name || "").trim().slice(0, 18);
-    if (!name) return sendError(socket, "Enter your name.");
+
+    if (!name) {
+      return sendError(socket, "Enter your name.");
+    }
 
     const id = generateRoomCode();
+
     const player = {
       id: generateToken(),
       socketId: socket.id,
@@ -388,25 +517,41 @@ io.on("connection", socket => {
       id,
       hostId: player.id,
       players: [player],
+
       status: "waiting",
+
       maxPlayers: 6,
       startingCards: 7,
+
       deck: [],
       discard: [],
+
       turn: 0,
       direction: 1,
       currentColor: null,
+
       roundWinner: null,
       matchWinner: null,
       roundPoints: 0,
+
       hasDrawn: false,
       drawnCardId: null,
-      drawnCardPlayable: false
+      drawnCardPlayable: false,
+
+      // Stacking state
+      pendingDrawType: null,
+      pendingDrawCount: 0
     };
 
     rooms.set(id, room);
+
     socket.join(id);
-    socket.emit("room:joined", { roomId: id, playerToken: player.id });
+
+    socket.emit("room:joined", {
+      roomId: id,
+      playerToken: player.id
+    });
+
     emitRoom(room);
   });
 
@@ -415,12 +560,26 @@ io.on("connection", socket => {
     name = String(name || "").trim().slice(0, 18);
 
     const room = rooms.get(roomId);
-    if (!name) return sendError(socket, "Enter your name.");
-    if (!room) return sendError(socket, "Room not found.");
-    if (room.status !== "waiting") return sendError(socket, "The game has already started.");
-    if (room.players.length >= room.maxPlayers) return sendError(socket, "Room is full.");
 
-    if (room.players.some(player => player.name.toLowerCase() === name.toLowerCase())) {
+    if (!name) {
+      return sendError(socket, "Enter your name.");
+    }
+
+    if (!room) {
+      return sendError(socket, "Room not found.");
+    }
+
+    if (room.status !== "waiting") {
+      return sendError(socket, "The game has already started.");
+    }
+
+    if (room.players.length >= room.maxPlayers) {
+      return sendError(socket, "Room is full.");
+    }
+
+    if (room.players.some(player =>
+      player.name.toLowerCase() === name.toLowerCase()
+    )) {
       return sendError(socket, "Name already exists in this room.");
     }
 
@@ -434,38 +593,67 @@ io.on("connection", socket => {
     };
 
     room.players.push(player);
+
     socket.join(roomId);
-    socket.emit("room:joined", { roomId, playerToken: player.id });
+
+    socket.emit("room:joined", {
+      roomId,
+      playerToken: player.id
+    });
+
     emitRoom(room);
   });
 
   socket.on("room:settings", ({ maxPlayers, startingCards } = {}) => {
     const room = findRoomForSocket(socket);
-    if (!room) return sendError(socket, "You are not in a room.");
+
+    if (!room) {
+      return sendError(socket, "You are not in a room.");
+    }
 
     const player = findPlayer(room, socket);
 
     try {
       requireHost(room, player);
-      if (room.status !== "waiting") throw new Error("Settings can only be changed before the game starts.");
+
+      if (room.status !== "waiting") {
+        throw new Error(
+          "Settings can only be changed before the game starts."
+        );
+      }
 
       maxPlayers = Number(maxPlayers);
       startingCards = Number(startingCards);
 
-      if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > 10) {
-        throw new Error("Maximum players must be between 2 and 10.");
+      if (
+        !Number.isInteger(maxPlayers) ||
+        maxPlayers < 2 ||
+        maxPlayers > 10
+      ) {
+        throw new Error(
+          "Maximum players must be between 2 and 10."
+        );
       }
 
-      if (!Number.isInteger(startingCards) || startingCards < 7 || startingCards > 20) {
-        throw new Error("Starting cards must be between 7 and 20.");
+      if (
+        !Number.isInteger(startingCards) ||
+        startingCards < 7 ||
+        startingCards > 20
+      ) {
+        throw new Error(
+          "Starting cards must be between 7 and 20."
+        );
       }
 
       if (maxPlayers < room.players.length) {
-        throw new Error("Maximum players cannot be lower than the number already in the room.");
+        throw new Error(
+          "Maximum players cannot be lower than the number already in the room."
+        );
       }
 
       room.maxPlayers = maxPlayers;
       room.startingCards = startingCards;
+
       emitRoom(room);
     } catch (error) {
       sendError(socket, error.message);
@@ -473,28 +661,56 @@ io.on("connection", socket => {
   });
 
   socket.on("room:reconnect", ({ roomId, playerToken } = {}) => {
-    const room = rooms.get(String(roomId || "").toUpperCase());
-    const player = room?.players.find(item => item.id === playerToken);
+    const room = rooms.get(
+      String(roomId || "").toUpperCase()
+    );
 
-    if (!player) return sendError(socket, "Your saved session is unavailable. Join again.");
+    const player = room?.players.find(
+      item => item.id === playerToken
+    );
+
+    if (!player) {
+      return sendError(
+        socket,
+        "Your saved session is unavailable. Join again."
+      );
+    }
 
     player.socketId = socket.id;
+
     socket.join(room.id);
-    socket.emit("room:joined", { roomId: room.id, playerToken: player.id });
+
+    socket.emit("room:joined", {
+      roomId: room.id,
+      playerToken: player.id
+    });
+
     emitRoom(room);
   });
 
   socket.on("game:start", () => {
     const room = findRoomForSocket(socket);
-    if (!room) return sendError(socket, "You are not in a room.");
+
+    if (!room) {
+      return sendError(socket, "You are not in a room.");
+    }
 
     const player = findPlayer(room, socket);
 
     try {
       requireHost(room, player);
-      if (room.status !== "waiting") throw new Error("Game already started.");
-      if (room.players.length < 2) throw new Error("At least 2 players are required.");
-      if (room.players.length > room.maxPlayers) throw new Error("Room has too many players.");
+
+      if (room.status !== "waiting") {
+        throw new Error("Game already started.");
+      }
+
+      if (room.players.length < 2) {
+        throw new Error("At least 2 players are required.");
+      }
+
+      if (room.players.length > room.maxPlayers) {
+        throw new Error("Room has too many players.");
+      }
 
       startRound(room);
       emitRoom(room);
@@ -505,10 +721,19 @@ io.on("connection", socket => {
 
   socket.on("game:play", ({ cardId, color } = {}) => {
     const room = findRoomForSocket(socket);
-    if (!room) return sendError(socket, "You are not in a room.");
+
+    if (!room) {
+      return sendError(socket, "You are not in a room.");
+    }
 
     try {
-      playCard(room, findPlayer(room, socket), cardId, color);
+      playCard(
+        room,
+        findPlayer(room, socket),
+        cardId,
+        color
+      );
+
       emitRoom(room);
     } catch (error) {
       sendError(socket, error.message);
@@ -517,11 +742,49 @@ io.on("connection", socket => {
 
   socket.on("game:draw", () => {
     const room = findRoomForSocket(socket);
-    if (!room || room.status !== "playing") return sendError(socket, "Game is not active.");
+
+    if (!room || room.status !== "playing") {
+      return sendError(socket, "Game is not active.");
+    }
 
     const player = findPlayer(room, socket);
-    if (room.players[room.turn] !== player) return sendError(socket, "It is not your turn.");
-    if (room.hasDrawn) return sendError(socket, "You have already drawn a card this turn.");
+
+    if (room.players[room.turn] !== player) {
+      return sendError(socket, "It is not your turn.");
+    }
+
+    // Resolve an accumulated stacking penalty.
+    if (room.pendingDrawCount > 0) {
+      const penalty = room.pendingDrawCount;
+
+      drawCards(room, player, penalty);
+
+      const penaltyType = room.pendingDrawType;
+
+      clearPendingPenalty(room);
+
+      room.hasDrawn = false;
+      room.drawnCardId = null;
+      room.drawnCardPlayable = false;
+
+      io.to(room.id).emit(
+        "game:notice",
+        `${player.name} drew ${penalty} cards for the +${penaltyType === "draw2" ? 2 : 4} penalty and lost their turn.`
+      );
+
+      advanceTurn(room);
+      emitRoom(room);
+
+      return;
+    }
+
+    // Normal one-card draw.
+    if (room.hasDrawn) {
+      return sendError(
+        socket,
+        "You have already drawn a card this turn."
+      );
+    }
 
     drawCards(room, player, 1);
 
@@ -530,6 +793,7 @@ io.on("connection", socket => {
     }
 
     const drawn = player.hand[player.hand.length - 1];
+
     room.hasDrawn = true;
     room.drawnCardId = drawn.id;
     room.drawnCardPlayable = canPlay(drawn, room);
@@ -543,11 +807,30 @@ io.on("connection", socket => {
 
   socket.on("game:keep", () => {
     const room = findRoomForSocket(socket);
-    if (!room || room.status !== "playing") return sendError(socket, "Game is not active.");
+
+    if (!room || room.status !== "playing") {
+      return sendError(socket, "Game is not active.");
+    }
 
     const player = findPlayer(room, socket);
-    if (room.players[room.turn] !== player) return sendError(socket, "It is not your turn.");
-    if (!room.hasDrawn) return sendError(socket, "Draw a card before keeping it.");
+
+    if (room.players[room.turn] !== player) {
+      return sendError(socket, "It is not your turn.");
+    }
+
+    if (room.pendingDrawCount > 0) {
+      return sendError(
+        socket,
+        "You must draw the accumulated penalty or stack the matching card."
+      );
+    }
+
+    if (!room.hasDrawn) {
+      return sendError(
+        socket,
+        "Draw a card before keeping it."
+      );
+    }
 
     advanceTurn(room);
     emitRoom(room);
@@ -557,22 +840,40 @@ io.on("connection", socket => {
     const room = findRoomForSocket(socket);
     const player = room && findPlayer(room, socket);
 
-    if (!player || room.status !== "playing" || player.hand.length !== 1) {
-      return sendError(socket, "You can call UNO when you have one card left.");
+    if (
+      !player ||
+      room.status !== "playing" ||
+      player.hand.length !== 1
+    ) {
+      return sendError(
+        socket,
+        "You can call UNO when you have one card left."
+      );
     }
 
-    io.to(room.id).emit("game:notice", `${player.name} called UNO!`);
+    io.to(room.id).emit(
+      "game:notice",
+      `${player.name} called UNO!`
+    );
   });
 
   socket.on("game:next-round", () => {
     const room = findRoomForSocket(socket);
-    if (!room) return sendError(socket, "You are not in a room.");
+
+    if (!room) {
+      return sendError(socket, "You are not in a room.");
+    }
 
     const player = findPlayer(room, socket);
 
     try {
       requireHost(room, player);
-      if (room.status !== "finished") throw new Error("The match has already finished or the round is not complete.");
+
+      if (room.status !== "finished") {
+        throw new Error(
+          "The match has already finished or the round is not complete."
+        );
+      }
 
       startRound(room);
       emitRoom(room);
@@ -583,26 +884,40 @@ io.on("connection", socket => {
 
   socket.on("room:leave", () => {
     const room = findRoomForSocket(socket);
+
     if (!room) return;
 
     const player = findPlayer(room, socket);
+
     socket.leave(room.id);
+
     removePlayer(room, player);
 
-    if (rooms.has(room.id)) emitRoom(room);
+    if (rooms.has(room.id)) {
+      emitRoom(room);
+    }
   });
 
   socket.on("disconnect", () => {
     for (const room of rooms.values()) {
       const player = findPlayer(room, socket);
+
       if (player) {
         player.socketId = null;
-        io.to(room.id).emit("game:notice", `${player.name} disconnected.`);
+
+        io.to(room.id).emit(
+          "game:notice",
+          `${player.name} disconnected.`
+        );
       }
     }
+
     console.log("Player disconnected:", socket.id);
   });
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`UNO server listening on port ${PORT}`));
+
+server.listen(PORT, () => {
+  console.log(`UNO server listening on port ${PORT}`);
+});
