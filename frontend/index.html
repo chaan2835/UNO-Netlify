@@ -3,21 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
   <title>UNO Multiplayer</title>
-
   <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
-
   <main class="shell">
 
     <header class="header">
-
       <div class="brand">
         <span class="brand-mark">UNO</span>
-
         <div>
           <h1>UNO Multiplayer</h1>
           <p>Play together, from anywhere.</p>
@@ -28,13 +23,10 @@
         <span class="dot"></span>
         <span id="connectionText">Connecting...</span>
       </div>
-
     </header>
 
     <!-- LOBBY -->
-
     <section id="lobbyView" class="panel lobby">
-
       <div class="eyebrow">REAL-TIME MULTIPLAYER</div>
 
       <h2>
@@ -48,25 +40,16 @@
       </p>
 
       <div class="tabs">
-
-        <button
-          type="button"
-          class="tab active"
-          data-tab="create">
+        <button type="button" class="tab active" data-tab="create">
           Create room
         </button>
 
-        <button
-          type="button"
-          class="tab"
-          data-tab="join">
+        <button type="button" class="tab" data-tab="join">
           Join room
         </button>
-
       </div>
 
       <form id="roomForm">
-
         <label for="playerName">Your name</label>
 
         <input
@@ -78,7 +61,6 @@
         >
 
         <div id="joinCodeWrap" class="hidden">
-
           <label for="roomCode">Room code</label>
 
           <input
@@ -87,74 +69,49 @@
             placeholder="ABC123"
             autocomplete="off"
           >
-
         </div>
 
         <button id="roomSubmit" class="primary" type="submit">
           Create room <span>↗</span>
         </button>
-
       </form>
 
       <p class="fine">
         Minimum 2 players · Maximum 6 players
       </p>
-
     </section>
 
     <!-- ROOM LOBBY -->
-
     <section id="roomView" class="panel hidden">
-
       <div class="section-head">
-
         <div>
           <div class="eyebrow">ROOM LOBBY</div>
           <h2>Waiting for players</h2>
         </div>
 
-        <span id="roomStatusLabel" class="status">
-          Waiting
-        </span>
-
+        <span id="roomStatusLabel" class="status">Waiting</span>
       </div>
 
       <div class="room-code-panel">
-
         <div>
-          <span class="muted-label">
-            SHARE THIS ROOM CODE
-          </span>
-
+          <span class="muted-label">SHARE THIS ROOM CODE</span>
           <strong id="roomCodeDisplay">------</strong>
         </div>
 
         <div class="share-actions">
-
-          <button
-            id="copyCode"
-            class="secondary"
-            type="button">
+          <button id="copyCode" class="secondary" type="button">
             Copy code
           </button>
 
-          <button
-            id="shareWhatsApp"
-            class="secondary"
-            type="button">
+          <button id="shareWhatsApp" class="secondary" type="button">
             Share on WhatsApp
           </button>
-
         </div>
-
       </div>
 
       <div class="players-heading">
-
         <h3>Players</h3>
-
         <span id="playerCount">0 / 6</span>
-
       </div>
 
       <div id="playerSlots" class="player-slots"></div>
@@ -164,31 +121,19 @@
       </p>
 
       <div class="button-row">
-
-        <button
-          id="startGame"
-          class="primary"
-          type="button">
+        <button id="startGame" class="primary" type="button">
           Start game
         </button>
 
-        <button
-          id="leaveRoom"
-          class="secondary"
-          type="button">
+        <button id="leaveRoom" class="secondary" type="button">
           Leave room
         </button>
-
       </div>
-
     </section>
 
     <!-- GAME -->
-
     <section id="gameView" class="hidden">
-
       <div class="game-top">
-
         <div>
           <div class="eyebrow">
             ROOM <strong id="gameRoomCode">------</strong>
@@ -197,35 +142,22 @@
           <h2 id="gameMessage">Your turn</h2>
         </div>
 
-        <button
-          id="gameLeave"
-          class="secondary"
-          type="button">
+        <button id="gameLeave" class="secondary" type="button">
           Leave game
         </button>
-
       </div>
 
       <div class="table">
-
         <div class="table-meta">
-
-          <span id="directionIndicator">
-            Direction: clockwise
-          </span>
-
+          <span id="directionIndicator">Direction: clockwise</span>
           <span id="drawCount"></span>
-
         </div>
 
         <div id="opponents" class="opponents"></div>
 
         <div class="center-play">
-
           <div class="pile-label">TOP CARD</div>
-
           <div id="topCard" class="uno-card large"></div>
-
         </div>
 
         <div id="turnBanner" class="turn-banner">
@@ -233,120 +165,62 @@
         </div>
 
         <div id="winnerBanner" class="winner hidden">
-
           <strong id="winnerText"></strong>
 
-          <button
-            id="backToRoom"
-            class="secondary"
-            type="button">
+          <button id="backToRoom" class="secondary" type="button">
             Back to lobby
           </button>
-
         </div>
-
       </div>
 
       <div class="hand-area">
-
         <div class="hand-heading">
-
           <h3>Your hand</h3>
-
           <span id="myName"></span>
-
         </div>
 
         <div id="myHand" class="hand"></div>
 
         <div class="game-actions">
-
-          <button
-            id="drawCard"
-            class="primary"
-            type="button">
+          <button id="drawCard" class="primary" type="button">
             Draw card
           </button>
 
-          <button
-            id="passTurn"
-            class="secondary"
-            type="button">
-            Pass turn
+          <button id="endTurn" class="secondary hidden" type="button">
+            End turn
           </button>
 
-          <button
-            id="callUno"
-            class="uno-button"
-            type="button">
+          <button id="callUno" class="uno-button" type="button">
             UNO!
           </button>
 
-          <button
-            id="catchUno"
-            class="secondary"
-            type="button"
-            disabled>
+          <button id="catchUno" class="secondary" type="button" disabled>
             Catch UNO
           </button>
-
         </div>
-
       </div>
-
     </section>
-
   </main>
 
   <!-- WILD CARD COLOR SELECTION -->
-
   <div id="colorModal" class="modal hidden">
-
     <div class="modal-box">
-
       <h3>Choose a color</h3>
-
       <p>Select the color for your wild card.</p>
 
       <div class="color-options">
-
-        <button
-          data-color="red"
-          class="color-choice red"
-          aria-label="Red">
-        </button>
-
-        <button
-          data-color="yellow"
-          class="color-choice yellow"
-          aria-label="Yellow">
-        </button>
-
-        <button
-          data-color="green"
-          class="color-choice green"
-          aria-label="Green">
-        </button>
-
-        <button
-          data-color="blue"
-          class="color-choice blue"
-          aria-label="Blue">
-        </button>
-
+        <button data-color="red" class="color-choice red" aria-label="Red"></button>
+        <button data-color="yellow" class="color-choice yellow" aria-label="Yellow"></button>
+        <button data-color="green" class="color-choice green" aria-label="Green"></button>
+        <button data-color="blue" class="color-choice blue" aria-label="Blue"></button>
       </div>
-
     </div>
-
   </div>
 
   <div id="toast" class="toast hidden"></div>
 
   <script src="config.js"></script>
-
   <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
-
   <script src="app.js"></script>
-
 </body>
 </html>

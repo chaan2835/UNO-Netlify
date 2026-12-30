@@ -35,23 +35,28 @@ const rooms = new Map();
 const COLORS = ["red", "yellow", "green", "blue"];
 const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+// Generate a unique room code
 function generateRoomCode() {
   let code;
 
   do {
     code = Array.from(
       { length: 6 },
-      () => ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)]
+      () => ROOM_CHARS[
+        Math.floor(Math.random() * ROOM_CHARS.length)
+      ]
     ).join("");
   } while (rooms.has(code));
 
   return code;
 }
 
+// Generate player token
 function generateToken() {
   return crypto.randomBytes(18).toString("hex");
 }
 
+// Create card
 function createCard(color, value) {
   return {
     id: crypto.randomUUID(),
@@ -60,6 +65,7 @@ function createCard(color, value) {
   };
 }
 
+// Shuffle cards
 function shuffle(deck) {
   for (let i = deck.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -70,6 +76,7 @@ function shuffle(deck) {
   return deck;
 }
 
+// Create UNO deck
 function createDeck() {
   const deck = [];
 
@@ -95,7 +102,10 @@ function createDeck() {
   return shuffle(deck);
 }
 
+// Draw cards and return the cards actually drawn
 function drawCards(room, player, count) {
+  const drawnCards = [];
+
   for (let i = 0; i < count; i++) {
     if (room.deck.length === 0) {
       if (room.discard.length <= 1) {
@@ -109,13 +119,56 @@ function drawCards(room, player, count) {
     }
 
     if (room.deck.length > 0) {
-      player.hand.push(room.deck.pop());
+      const card = room.deck.pop();
+
+      player.hand.push(card);
+      drawnCards.push(card);
     }
   }
+
+  return drawnCards;
 }
 
+// Clear draw information
+function clearDrawState(room) {
+  room.drawnBy = null;
+  room.drawnCardId = null;
+}
+
+// Check whether a card can be played
+function canPlay(card, room) {
+  const topCard = room.discard[room.discard.length - 1];
+
+  if (!topCard) return false;
+
+  return (
+    card.color === "wild" ||
+    card.color === room.currentColor ||
+    card.value === topCard.value
+  );
+}
+
+// Get current player
+function currentPlayer(room) {
+  return room.players[room.turn];
+}
+
+// Advance to the next player
+function advanceTurn(room, steps = 1) {
+  const count = room.players.length;
+
+  if (count === 0) return;
+
+  room.turn = (
+    room.turn +
+    room.direction * steps +
+    count * 10
+  ) % count;
+}
+
+// Public room state
 function getPublicRoom(room) {
-  const currentPlayer = room.players[room.turn];
+  const current = currentPlayer(room);
 
   return {
     roomId: room.id,
@@ -125,7 +178,7 @@ function getPublicRoom(room) {
 
     topCard: room.discard[room.discard.length - 1],
 
-    currentPlayerId: currentPlayer?.id || null,
+    currentPlayerId: current?.id || null,
 
     winner: room.winner || null,
 
@@ -140,6 +193,7 @@ function getPublicRoom(room) {
   };
 }
 
+// Send room state to every connected player
 function emitRoom(room) {
   for (const player of room.players) {
     if (!player.socketId) continue;
@@ -157,56 +211,63 @@ function emitRoom(room) {
 
     socket.emit("game:state", {
       ...state,
-      hand: player.hand
+
+      hand: player.hand,
+
+      // Only this player receives their own draw status.
+      hasDrawn: room.drawnBy === player.id,
+
+      // Only the player who drew receives the drawn card ID.
+      drawnCardId:
+        room.drawnBy === player.id
+          ? room.drawnCardId
+          : null
     });
   }
 }
 
+// Send an error to one player
 function sendError(socket, message) {
   socket.emit("game:error", message);
 }
 
+// Find player by socket
 function findPlayer(room, socket) {
   return room.players.find(
     player => player.socketId === socket.id
   );
 }
 
-function advanceTurn(room, steps = 1) {
-  const count = room.players.length;
-
-  room.turn = (
-    room.turn + room.direction * steps + count * 10
-  ) % count;
-}
-
-function canPlay(card, room) {
-  const topCard = room.discard[room.discard.length - 1];
-
-  return (
-    card.color === "wild" ||
-    card.color === room.currentColor ||
-    card.value === topCard.value
+// Find room containing a connected player
+function findRoomBySocket(socket) {
+  return [...rooms.values()].find(
+    room => findPlayer(room, socket)
   );
 }
 
+// Start game
 function startGame(room) {
   room.status = "playing";
   room.deck = createDeck();
   room.discard = [];
+
   room.direction = 1;
   room.currentColor = null;
   room.turn = 0;
   room.winner = null;
 
+  clearDrawState(room);
+
   room.players.forEach(player => {
     player.hand = [];
   });
 
+  // Deal seven cards to every player
   room.players.forEach(player => {
     drawCards(room, player, 7);
   });
 
+  // First card cannot be a wild card
   let firstCard = room.deck.pop();
 
   while (firstCard.color === "wild") {
@@ -218,6 +279,7 @@ function startGame(room) {
   room.discard.push(firstCard);
   room.currentColor = firstCard.color;
 
+  // Apply the opening card's effect
   if (firstCard.value === "skip") {
     advanceTurn(room, 1);
   }
@@ -228,12 +290,133 @@ function startGame(room) {
 
   if (firstCard.value === "draw2") {
     advanceTurn(room, 1);
-    drawCards(room, room.players[room.turn], 2);
+    drawCards(room, currentPlayer(room), 2);
+
+    // The player who drew two cards is skipped.
+    advanceTurn(room, 1);
   }
 }
 
+// Play card
+function playCard(room, player, cardId, chosenColor) {
+  if (room.status !== "playing") {
+    throw new Error("The game has not started.");
+  }
+
+  if (currentPlayer(room) !== player) {
+    throw new Error("It is not your turn.");
+  }
+
+  // After drawing, only the newly drawn card can be played.
+  if (room.drawnBy === player.id) {
+    if (room.drawnCardId !== cardId) {
+      throw new Error(
+        "After drawing, you can only play the card you just drew."
+      );
+    }
+  }
+
+  const handIndex = player.hand.findIndex(
+    card => card.id === cardId
+  );
+
+  if (handIndex === -1) {
+    throw new Error("Card not found in your hand.");
+  }
+
+  const playedCard = player.hand[handIndex];
+
+  if (!canPlay(playedCard, room)) {
+    throw new Error("You cannot play that card.");
+  }
+
+  // Basic Wild Draw Four restriction
+  if (
+    playedCard.value === "wild4" &&
+    player.hand.some(
+      card => card.color === room.currentColor
+    )
+  ) {
+    throw new Error(
+      "You cannot play Wild Draw Four while holding a card of the current color."
+    );
+  }
+
+  // Validate chosen wild color
+  if (
+    playedCard.color === "wild" &&
+    !COLORS.includes(chosenColor)
+  ) {
+    throw new Error("Choose a valid color.");
+  }
+
+  // Remove card from hand
+  player.hand.splice(handIndex, 1);
+
+  // Put card on discard pile
+  room.discard.push(playedCard);
+
+  room.currentColor =
+    playedCard.color === "wild"
+      ? chosenColor
+      : playedCard.color;
+
+  // The draw action is now complete.
+  clearDrawState(room);
+
+  // Check winner
+  if (player.hand.length === 0) {
+    room.status = "finished";
+    room.winner = player.name;
+    return;
+  }
+
+  // Apply card effect
+  switch (playedCard.value) {
+    case "skip":
+      // Skip the next player.
+      advanceTurn(room, 2);
+      break;
+
+    case "reverse":
+      room.direction *= -1;
+
+      if (room.players.length === 2) {
+        // In a two-player game, Reverse acts like Skip.
+        advanceTurn(room, 2);
+      } else {
+        advanceTurn(room, 1);
+      }
+      break;
+
+    case "draw2":
+      advanceTurn(room, 1);
+      drawCards(room, currentPlayer(room), 2);
+
+      // Skip the player who drew two cards.
+      advanceTurn(room, 1);
+      break;
+
+    case "wild4":
+      advanceTurn(room, 1);
+      drawCards(room, currentPlayer(room), 4);
+
+      // Skip the player who drew four cards.
+      advanceTurn(room, 1);
+      break;
+
+    default:
+      advanceTurn(room, 1);
+  }
+}
+
+// Remove player
 function removePlayer(room, player) {
   const oldIndex = room.players.indexOf(player);
+
+  if (room.drawnBy === player.id) {
+    clearDrawState(room);
+  }
 
   room.players = room.players.filter(
     p => p.id !== player.id
@@ -256,97 +439,19 @@ function removePlayer(room, player) {
   if (room.turn >= room.players.length) {
     room.turn = 0;
   }
-}
 
-function playCard(room, player, cardId, chosenColor) {
-  if (room.status !== "playing") {
-    throw new Error("The game has not started.");
-  }
-
-  if (room.players[room.turn] !== player) {
-    throw new Error("It is not your turn.");
-  }
-
-  const handIndex = player.hand.findIndex(
-    card => card.id === cardId
-  );
-
-  if (handIndex === -1) {
-    throw new Error("Card not found in your hand.");
-  }
-
-  const playedCard = player.hand[handIndex];
-
-  if (!canPlay(playedCard, room)) {
-    throw new Error("You cannot play that card.");
-  }
-
-  if (
-    playedCard.value === "wild4" &&
-    player.hand.some(card => card.color === room.currentColor)
-  ) {
-    throw new Error(
-      "You cannot play Wild Draw Four while holding a card of the current color."
-    );
-  }
-
-  if (
-    playedCard.color === "wild" &&
-    !COLORS.includes(chosenColor)
-  ) {
-    throw new Error("Choose a valid color.");
-  }
-
-  player.hand.splice(handIndex, 1);
-
-  room.discard.push(playedCard);
-
-  room.currentColor =
-    playedCard.color === "wild"
-      ? chosenColor
-      : playedCard.color;
-
-  if (player.hand.length === 0) {
-    room.status = "finished";
-    room.winner = player.name;
-    return;
-  }
-
-  switch (playedCard.value) {
-    case "skip":
-      advanceTurn(room, 2);
-      break;
-
-    case "reverse":
-      room.direction *= -1;
-
-      if (room.players.length === 2) {
-        advanceTurn(room, 2);
-      } else {
-        advanceTurn(room, 1);
-      }
-      break;
-
-    case "draw2":
-      advanceTurn(room, 1);
-      drawCards(room, room.players[room.turn], 2);
-      advanceTurn(room, 1);
-      break;
-
-    case "wild4":
-      advanceTurn(room, 1);
-      drawCards(room, room.players[room.turn], 4);
-      advanceTurn(room, 1);
-      break;
-
-    default:
-      advanceTurn(room, 1);
+  // If the current player leaves during a game,
+  // move the turn to a valid player.
+  if (room.players.length > 0 && room.turn < 0) {
+    room.turn = 0;
   }
 }
 
+// Socket connection
 io.on("connection", socket => {
   console.log("Player connected:", socket.id);
 
+  // Create room
   socket.on("room:create", ({ name } = {}) => {
     name = String(name || "").trim().slice(0, 18);
 
@@ -368,13 +473,21 @@ io.on("connection", socket => {
       id: roomId,
       hostId: player.id,
       players: [player],
+
       status: "waiting",
+
       deck: [],
       discard: [],
+
       turn: 0,
       direction: 1,
       currentColor: null,
-      winner: null
+
+      winner: null,
+
+      // Draw tracking
+      drawnBy: null,
+      drawnCardId: null
     };
 
     rooms.set(roomId, room);
@@ -389,6 +502,7 @@ io.on("connection", socket => {
     emitRoom(room);
   });
 
+  // Join room
   socket.on("room:join", ({ roomId, name } = {}) => {
     roomId = String(roomId || "").trim().toUpperCase();
     name = String(name || "").trim().slice(0, 18);
@@ -404,7 +518,10 @@ io.on("connection", socket => {
     }
 
     if (room.status !== "waiting") {
-      return sendError(socket, "The game has already started.");
+      return sendError(
+        socket,
+        "The game has already started."
+      );
     }
 
     if (room.players.length >= 6) {
@@ -416,7 +533,10 @@ io.on("connection", socket => {
         p => p.name.toLowerCase() === name.toLowerCase()
       )
     ) {
-      return sendError(socket, "Name already exists in this room.");
+      return sendError(
+        socket,
+        "Name already exists in this room."
+      );
     }
 
     const player = {
@@ -439,6 +559,7 @@ io.on("connection", socket => {
     emitRoom(room);
   });
 
+  // Reconnect player
   socket.on("room:reconnect", ({ roomId, playerToken } = {}) => {
     const room = rooms.get(
       String(roomId || "").toUpperCase()
@@ -467,10 +588,9 @@ io.on("connection", socket => {
     emitRoom(room);
   });
 
+  // Start game
   socket.on("game:start", () => {
-    const room = [...rooms.values()].find(
-      r => findPlayer(r, socket)
-    );
+    const room = findRoomBySocket(socket);
 
     if (!room) {
       return sendError(socket, "You are not in a room.");
@@ -479,7 +599,10 @@ io.on("connection", socket => {
     const player = findPlayer(room, socket);
 
     if (player.id !== room.hostId) {
-      return sendError(socket, "Only the host can start.");
+      return sendError(
+        socket,
+        "Only the host can start."
+      );
     }
 
     if (room.players.length < 2) {
@@ -490,34 +613,41 @@ io.on("connection", socket => {
     }
 
     if (room.status !== "waiting") {
-      return sendError(socket, "Game already started.");
+      return sendError(
+        socket,
+        "Game already started."
+      );
     }
 
     startGame(room);
     emitRoom(room);
   });
 
+  // Play card
   socket.on("game:play", ({ cardId, color } = {}) => {
-    const room = [...rooms.values()].find(
-      r => findPlayer(r, socket)
-    );
+    const room = findRoomBySocket(socket);
 
     if (!room) {
       return sendError(socket, "You are not in a room.");
     }
 
     try {
-      playCard(room, findPlayer(room, socket), cardId, color);
+      playCard(
+        room,
+        findPlayer(room, socket),
+        cardId,
+        color
+      );
+
       emitRoom(room);
     } catch (err) {
       sendError(socket, err.message);
     }
   });
 
+  // Draw exactly one card
   socket.on("game:draw", () => {
-    const room = [...rooms.values()].find(
-      r => findPlayer(r, socket)
-    );
+    const room = findRoomBySocket(socket);
 
     if (!room || room.status !== "playing") {
       return sendError(socket, "Game is not active.");
@@ -525,18 +655,46 @@ io.on("connection", socket => {
 
     const player = findPlayer(room, socket);
 
-    if (room.players[room.turn] !== player) {
+    if (currentPlayer(room) !== player) {
       return sendError(socket, "It is not your turn.");
     }
 
-    drawCards(room, player, 1);
+    // Prevent multiple draws in one turn.
+    if (room.drawnBy === player.id) {
+      return sendError(
+        socket,
+        "You have already drawn a card this turn."
+      );
+    }
+
+    const drawnCards = drawCards(room, player, 1);
+
+    // If no card could be drawn, end the turn.
+    if (drawnCards.length === 0) {
+      clearDrawState(room);
+      advanceTurn(room);
+      emitRoom(room);
+      return;
+    }
+
+    const drawnCard = drawnCards[0];
+
+    // If the drawn card is playable, give the player a choice.
+    if (canPlay(drawnCard, room)) {
+      room.drawnBy = player.id;
+      room.drawnCardId = drawnCard.id;
+    } else {
+      // Unplayable card means the turn ends automatically.
+      clearDrawState(room);
+      advanceTurn(room);
+    }
+
     emitRoom(room);
   });
 
-  socket.on("game:pass", () => {
-    const room = [...rooms.values()].find(
-      r => findPlayer(r, socket)
-    );
+  // End turn after drawing a playable card
+  socket.on("game:endTurn", () => {
+    const room = findRoomBySocket(socket);
 
     if (!room || room.status !== "playing") {
       return sendError(socket, "Game is not active.");
@@ -544,18 +702,28 @@ io.on("connection", socket => {
 
     const player = findPlayer(room, socket);
 
-    if (room.players[room.turn] !== player) {
+    if (currentPlayer(room) !== player) {
       return sendError(socket, "It is not your turn.");
     }
+
+    // A player can end their turn only after drawing.
+    if (room.drawnBy !== player.id) {
+      return sendError(
+        socket,
+        "You must draw a card before ending your turn."
+      );
+    }
+
+    clearDrawState(room);
 
     advanceTurn(room);
+
     emitRoom(room);
   });
 
+  // Call UNO
   socket.on("game:uno", () => {
-    const room = [...rooms.values()].find(
-      r => findPlayer(r, socket)
-    );
+    const room = findRoomBySocket(socket);
 
     const player = room && findPlayer(room, socket);
 
@@ -572,10 +740,9 @@ io.on("connection", socket => {
     );
   });
 
+  // Leave room
   socket.on("room:leave", () => {
-    const room = [...rooms.values()].find(
-      r => findPlayer(r, socket)
-    );
+    const room = findRoomBySocket(socket);
 
     if (!room) return;
 
@@ -590,6 +757,7 @@ io.on("connection", socket => {
     }
   });
 
+  // Disconnect
   socket.on("disconnect", () => {
     for (const room of rooms.values()) {
       const player = findPlayer(room, socket);
@@ -608,6 +776,7 @@ io.on("connection", socket => {
   });
 });
 
+// Start server
 const PORT = process.env.PORT || 3000;
 
 server.listen(PORT, () => {

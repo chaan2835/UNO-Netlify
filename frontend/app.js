@@ -32,18 +32,15 @@
 
   if (sharedRoom && /^[A-Z0-9]{6}$/.test(sharedRoom)) {
     session = null;
-
     localStorage.removeItem("unoSession");
 
     activeTab = "join";
-
     $("roomCode").value = sharedRoom;
   }
 
   // Show notification
   function toast(message) {
     $("toast").textContent = message;
-
     $("toast").classList.remove("hidden");
 
     clearTimeout(toastTimer);
@@ -55,11 +52,7 @@
 
   // Switch application screen
   function show(view) {
-    [
-      "lobbyView",
-      "roomView",
-      "gameView"
-    ].forEach(id => {
+    ["lobbyView", "roomView", "gameView"].forEach(id => {
       $(id).classList.toggle("hidden", id !== view);
     });
   }
@@ -105,21 +98,36 @@
       : card.color;
   }
 
+  // Check whose turn it is
+  function isMyTurn() {
+    return Boolean(
+      state &&
+      state.currentPlayerId === state.meId &&
+      state.status === "playing"
+    );
+  }
+
+  // After drawing, only the drawn card can be played.
+  function canSelectCard(card) {
+    if (!isMyTurn()) return false;
+
+    if (state.hasDrawn) {
+      return card.id === state.drawnCardId;
+    }
+
+    return true;
+  }
+
   // Create card element
   function cardElement(card, disabled = false) {
     const element = document.createElement("button");
 
     element.type = "button";
-
-    element.className =
-      `uno-card ${cardClass(card)}`;
-
+    element.className = `uno-card ${cardClass(card)}`;
     element.disabled = disabled;
 
     const label = document.createElement("span");
-
     label.className = "card-text";
-
     label.textContent = cardName(card);
 
     element.appendChild(label);
@@ -127,22 +135,11 @@
     return element;
   }
 
-  // Check whose turn it is
-  function isMyTurn() {
-    return (
-      state &&
-      state.currentPlayerId === state.meId &&
-      state.status === "playing"
-    );
-  }
-
   // Socket connection
   socket.on("connect", () => {
     $("connection").classList.add("online");
-
     $("connectionText").textContent = "Connected";
 
-    // Reconnect saved player
     if (
       session &&
       session.roomId &&
@@ -154,7 +151,6 @@
 
   socket.on("disconnect", () => {
     $("connection").classList.remove("online");
-
     $("connectionText").textContent = "Reconnecting...";
   });
 
@@ -212,7 +208,6 @@
 
     // Room information
     $("roomCodeDisplay").textContent = state.roomId;
-
     $("gameRoomCode").textContent = state.roomId;
 
     $("playerCount").textContent =
@@ -230,7 +225,6 @@
 
     state.players.forEach(player => {
       const div = document.createElement("div");
-
       div.className = "player-slot";
 
       const name = document.createElement("strong");
@@ -268,7 +262,7 @@
         ? "You need at least one more player to start."
         : "Everyone is here. The host can start the game.";
 
-    // Show the correct screen
+    // Show correct screen
     if (state.status === "waiting") {
       show("roomView");
     } else {
@@ -299,12 +293,18 @@
           ? "Your turn"
           : `${currentPlayer?.name || "Opponent"}'s turn`;
 
-    $("turnBanner").textContent =
-      state.status === "finished"
-        ? "Round complete"
-        : isMyTurn()
-          ? "It's your turn. Play a matching card or draw."
-          : "Waiting for the current player...";
+    if (state.status === "finished") {
+      $("turnBanner").textContent = "Round complete";
+    } else if (isMyTurn() && state.hasDrawn) {
+      $("turnBanner").textContent =
+        "You drew a playable card. Play it or end your turn.";
+    } else if (isMyTurn()) {
+      $("turnBanner").textContent =
+        "It's your turn. Play a matching card or draw one card.";
+    } else {
+      $("turnBanner").textContent =
+        "Waiting for the current player...";
+    }
 
     // Render opponents
     $("opponents").innerHTML = "";
@@ -318,13 +318,10 @@
           `opponent${player.isCurrent ? " current" : ""}`;
 
         const name = document.createElement("strong");
-
         name.textContent = player.name;
 
         const cards = document.createElement("small");
-
-        cards.textContent =
-          `${player.cardCount} cards`;
+        cards.textContent = `${player.cardCount} cards`;
 
         div.appendChild(name);
         div.appendChild(cards);
@@ -340,9 +337,7 @@
         `uno-card large ${cardClass(state.topCard)}`;
 
       const label = document.createElement("span");
-
       label.className = "card-text";
-
       label.textContent = cardName(state.topCard);
 
       $("topCard").appendChild(label);
@@ -354,7 +349,7 @@
     (state.hand || []).forEach(card => {
       const element = cardElement(
         card,
-        !isMyTurn()
+        !canSelectCard(card)
       );
 
       element.addEventListener("click", () => {
@@ -362,12 +357,16 @@
           return toast("Wait for your turn.");
         }
 
+        if (!canSelectCard(card)) {
+          return toast(
+            "After drawing, you can only play the card you just drew."
+          );
+        }
+
         // Wild cards require color selection
         if (card.color === "wild") {
           pendingCardId = card.id;
-
           $("colorModal").classList.remove("hidden");
-
           return;
         }
 
@@ -380,9 +379,16 @@
     });
 
     // Button availability
-    $("drawCard").disabled = !isMyTurn();
+    $("drawCard").disabled =
+      !isMyTurn() || state.hasDrawn;
 
-    $("passTurn").disabled = !isMyTurn();
+    $("endTurn").classList.toggle(
+      "hidden",
+      !(isMyTurn() && state.hasDrawn)
+    );
+
+    $("endTurn").disabled =
+      !isMyTurn() || !state.hasDrawn;
 
     $("callUno").disabled =
       !state.hand ||
@@ -415,9 +421,7 @@
     }
 
     if (activeTab === "create") {
-      socket.emit("room:create", {
-        name
-      });
+      socket.emit("room:create", { name });
     } else {
       const roomId = $("roomCode")
         .value
@@ -447,14 +451,18 @@
     socket.emit("game:start");
   });
 
-  // Draw card
+  // Draw one card
   $("drawCard").addEventListener("click", () => {
+    if (!isMyTurn() || state.hasDrawn) return;
+
     socket.emit("game:draw");
   });
 
-  // Pass turn
-  $("passTurn").addEventListener("click", () => {
-    socket.emit("game:pass");
+  // End turn after drawing a playable card
+  $("endTurn").addEventListener("click", () => {
+    if (!isMyTurn() || !state.hasDrawn) return;
+
+    socket.emit("game:endTurn");
   });
 
   // Call UNO
@@ -478,19 +486,11 @@
     );
 
     show("lobbyView");
-
     setTab("create");
   }
 
-  $("leaveRoom").addEventListener(
-    "click",
-    leaveRoom
-  );
-
-  $("gameLeave").addEventListener(
-    "click",
-    leaveRoom
-  );
+  $("leaveRoom").addEventListener("click", leaveRoom);
+  $("gameLeave").addEventListener("click", leaveRoom);
 
   // Copy room code
   $("copyCode").addEventListener("click", async () => {
@@ -499,10 +499,7 @@
     }
 
     try {
-      await navigator.clipboard.writeText(
-        state.roomId
-      );
-
+      await navigator.clipboard.writeText(state.roomId);
       toast("Room code copied.");
     } catch {
       toast(`Room code: ${state.roomId}`);
@@ -520,10 +517,7 @@
       location.origin
     );
 
-    roomUrl.searchParams.set(
-      "room",
-      state.roomId
-    );
+    roomUrl.searchParams.set("room", state.roomId);
 
     const message =
       `🎮 Join my UNO game!\n\n` +
@@ -546,13 +540,18 @@
     button.addEventListener("click", () => {
       if (!pendingCardId) return;
 
+      if (!isMyTurn()) {
+        pendingCardId = null;
+        $("colorModal").classList.add("hidden");
+        return toast("It is no longer your turn.");
+      }
+
       socket.emit("game:play", {
         cardId: pendingCardId,
         color: button.dataset.color
       });
 
       pendingCardId = null;
-
       $("colorModal").classList.add("hidden");
     });
   });
@@ -561,14 +560,11 @@
   $("colorModal").addEventListener("click", event => {
     if (event.target === $("colorModal")) {
       pendingCardId = null;
-
       $("colorModal").classList.add("hidden");
     }
   });
 
   // Initial screen
   setTab(activeTab);
-
   show("lobbyView");
-
 })();
