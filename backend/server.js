@@ -333,7 +333,8 @@ function startRound(room) {
   room.roundPoints = 0;
 
   room.direction = 1;
-  room.turn = 0;
+  // Randomly select the starting player every round.
+  room.turn = Math.floor(Math.random() * room.players.length);
 
   room.hasDrawn = false;
   room.drawnCardId = null;
