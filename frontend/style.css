@@ -1,3 +1,4 @@
+
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
 
 :root {
@@ -20,6 +21,11 @@ body {
 button,
 input {
   font: inherit;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .shell {
@@ -399,6 +405,7 @@ input::placeholder {
   position: relative;
   cursor: pointer;
   flex: 0 0 auto;
+  overflow: hidden;
 }
 
 .uno-card::before {
@@ -412,6 +419,7 @@ input::placeholder {
 
 .uno-card .card-text {
   z-index: 1;
+  position: relative;
 }
 
 .uno-card.large {
@@ -438,13 +446,61 @@ input::placeholder {
   background: #2879d7;
 }
 
-.wild {
+/* Original-style Wild cards */
+
+.uno-card.wild {
+  background: #111 !important;
+  color: white;
+  border: 3px solid white;
+  overflow: hidden;
+}
+
+.uno-card.wild::before {
+  display: none;
+}
+
+.wild-art {
+  position: absolute;
+  width: 78%;
+  height: 65%;
+  left: 11%;
+  top: 17%;
+  border-radius: 50%;
+  transform: rotate(-35deg);
   background: conic-gradient(
-    #e84242 0 25%,
-    #e8b72e 0 50%,
-    #20a66b 0 75%,
-    #2879d7 0
+    #e84242 0deg 90deg,
+    #e8b72e 90deg 180deg,
+    #20a66b 180deg 270deg,
+    #2879d7 270deg 360deg
   );
+  border: 2px solid white;
+  box-shadow: 0 0 4px #0009;
+}
+
+.wild-label,
+.wild-four {
+  position: relative;
+  z-index: 2;
+  color: white;
+  font-weight: 900;
+  text-shadow: 2px 2px 3px #000;
+  transform: rotate(-35deg);
+}
+
+.wild-label {
+  font-size: 13px;
+}
+
+.wild-four {
+  font-size: 22px;
+}
+
+.uno-card.large .wild-label {
+  font-size: 17px;
+}
+
+.uno-card.large .wild-four {
+  font-size: 29px;
 }
 
 .turn-banner {
@@ -478,7 +534,7 @@ input::placeholder {
   transition: transform 0.15s;
 }
 
-.hand .uno-card:hover {
+.hand .uno-card:hover:not(:disabled) {
   transform: translateY(-8px);
 }
 
@@ -503,6 +559,8 @@ input::placeholder {
   color: white;
 }
 
+/* Modal base styles */
+
 .modal {
   position: fixed;
   inset: 0;
@@ -510,6 +568,7 @@ input::placeholder {
   display: grid;
   place-items: center;
   padding: 20px;
+  z-index: 1000;
 }
 
 .modal-box {
@@ -519,12 +578,48 @@ input::placeholder {
   padding: 25px;
   width: min(100%, 350px);
   text-align: center;
+  box-shadow: 0 20px 60px #0008;
+}
+
+.modal-box h3 {
+  margin-top: 0;
 }
 
 .modal-box p {
   color: #aab4c5;
   font-size: 13px;
 }
+
+/* Drawn card Keep / Play popup */
+
+.draw-choice-box {
+  width: min(100%, 360px);
+  text-align: center;
+}
+
+.drawn-card-preview {
+  display: flex;
+  justify-content: center;
+  margin: 22px 0;
+}
+
+.drawn-card-preview .uno-card {
+  width: 85px;
+  height: 125px;
+  cursor: default;
+}
+
+.draw-choice-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.draw-choice-actions button {
+  flex: 1;
+}
+
+/* Wild colour selection */
 
 .color-options {
   display: flex;
@@ -555,6 +650,7 @@ input::placeholder {
   box-shadow: 0 8px 30px #0006;
   max-width: 90vw;
   text-align: center;
+  z-index: 1100;
 }
 
 @media (max-width: 600px) {
@@ -611,6 +707,10 @@ input::placeholder {
   }
 
   .button-row {
+    flex-direction: column;
+  }
+
+  .draw-choice-actions {
     flex-direction: column;
   }
 }

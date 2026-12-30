@@ -186,7 +186,7 @@
             Draw card
           </button>
 
-          <button id="endTurn" class="secondary hidden" type="button">
+          <button id="endTurn" class="secondary" type="button" disabled>
             End turn
           </button>
 
@@ -201,6 +201,26 @@
       </div>
     </section>
   </main>
+
+  <!-- DRAWN CARD DECISION POPUP -->
+  <div id="drawChoiceModal" class="modal hidden">
+    <div class="modal-box draw-choice-box">
+      <h3>You drew a playable card!</h3>
+      <p>Would you like to keep it or play it?</p>
+
+      <div id="drawnCardPreview" class="drawn-card-preview"></div>
+
+      <div class="draw-choice-actions">
+        <button id="keepDrawnCard" class="secondary" type="button">
+          Keep
+        </button>
+
+        <button id="playDrawnCard" class="primary" type="button">
+          Play
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- WILD CARD COLOR SELECTION -->
   <div id="colorModal" class="modal hidden">
